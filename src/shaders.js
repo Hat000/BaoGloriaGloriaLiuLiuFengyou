@@ -299,7 +299,7 @@ function compositeFS(tables) {
   return `#version 300 es
 precision highp float;
 uniform sampler2D uC, uD, uE, uS, uAtlas, uAtlasF;
-uniform float uMarbleBg, uInk, uBgSharp, uPure, uPureGain, uPureDen, uPureCut, uInkPaper;
+uniform float uMarbleBg, uInk, uBgSharp, uPure, uPureGain, uPureDen, uPureCut, uInkPaper, uGlowBg, uGlowLod, uBloomBg, uLightKey;
 uniform vec3 uGround, uWB;
 uniform vec2 uRes, uCell, uGrid, uOff, uAtlasGrid;
 uniform vec2 uCamCell;
@@ -468,8 +468,14 @@ void main(){
   if (uPure > 0.5 && uInk < 0.5) {
     if (!lit && lum < uPureCut * (0.5 + h2)) g = G_SPACE;
     if (lit) fgK *= 1.3;
+    // in light, crowd the cells: bright stone, cloud and sky fill with glyphs by brightness
+    if (m == M_MARBLE) g = pick(S_STONE, L * 0.8 + (h - .5) * 0.1);
+    else if (m == M_CLOUD) g = pick(S_CLOUD, 0.05 + L * 0.9 + (h - .5) * 0.1);
+    else if (m == M_SILK && C.dir.y < 0.5) g = pick(S_MIST, 0.3 + L * 0.7);
     if (lit && (m == M_PAPER || m == M_GLASS)) g = pick(S_CLOUD, 0.2 + L * 0.6 + (h - .5) * 0.1);
   }
+  // eyes and nostrils: a crisp dark hole on light grounds is drawn as dense dark ink, on dark grounds left empty
+  if (m == M_EYE) { g = (uInk > 0.5 || uLightKey > 0.5) ? pick(S_GEN, 0.95) : G_SPACE; }
   // occlusion halo: darken cells sitting just behind a nearer neighbour
   float ao = 0.;
   for (int k = 0; k < 4; k++) {
@@ -493,6 +499,16 @@ void main(){
     fg = col * fgK * uPureGain * (0.55 + 0.45 * smoothstep(0.02, 0.35, lum));
     fg /= max(1., max(fg.r, max(fg.g, fg.b)) * 0.92);   // keep the hue instead of clipping to white
   }
+  if (uPure > 0.5 && uLightKey > 0.5) {
+    // light key: the glow carries the broad light, each glyph carries the local detail, so it is
+    // drawn a step brighter than the glow where the surface is brighter, and darker where it is darker
+    vec3 gl0 = sat(textureLod(uC, vec2(c.x, uGrid.y - c.y) / uGrid, uGlowLod).rgb, uSat);
+    float gL = dot(gl0, vec3(0.3, 0.55, 0.15));
+    float d = lum - gL;
+    vec3 cc = sat(col, uSat * 1.25);
+    fg = d > 0. ? mix(cc, vec3(1., 0.98, 0.94), 0.25) * 1.12 : cc * mix(0.75, 0.35, smoothstep(0., 0.3, -d));
+    if (lit) fg = cc * 1.25;
+  }
   if (uInk > 0.5 && uPure < 0.5) { vec3 cc = sat(col, uSat * 2.2); fg = cc / max(max(cc.r, max(cc.g, cc.b)), 0.05) * mix(0.3, 0.78, smoothstep(0.05, 0.95, lum)); }
   if (uInk > 0.5 && uPure > 0.5) {
     // ink on paper: the glyph keeps the object's own colour, a step darker than it is lit, so values hold
@@ -501,18 +517,22 @@ void main(){
     if (edge) fg *= 0.6;
   }
   vec2 suv = vec2(c.x, uGrid.y - c.y) / uGrid;
-  vec3 sm = texture(uC, suv).rgb;
+  vec3 sm = textureLod(uC, suv, 0.).rgb;
   sm = sat(sm, uSat);
   vec3 bg = mix(col, sm, 0.7 * (1. - uBgSharp)) * bgK;
   // pure glyph mode: no picture under the text, only a flat ground; every glyph carries its own colour
-  if (uPure > 0.5) bg = uGround;
+  if (uPure > 0.5) {
+    // a little glow: only light, blurred far past any shape (several cells), never a readable picture
+    vec3 lightBg = textureLod(uC, suv, uGlowLod).rgb * 0.6 + textureLod(uC, suv, uGlowLod + 1.5).rgb * 0.4;
+    bg = uGround + sat(lightBg, uSat) * uGlowBg;
+  }
   if (uInk > 0.5 && uPure < 0.5) { float pv = 1. - 0.06 * smoothstep(0.3, 0.9, length(vec2(c.x / uGrid.x, c.y / uGrid.y) - 0.5)); bg = mix(vec3(0.955, 0.93, 0.875), sat(col, uSat * 1.4) * 1.08, 0.3) * pv; }
   vec3 outc = uInk > 0.5 ? mix(bg, fg * shadeK, a) : mix(bg, fg, a) * shadeK;
 
   // bloom from emissive buffer
   vec2 uv = (vec2(c.x, uGrid.y - c.y)) / uGrid;
   vec3 glow = textureLod(uE, uv, 2.0).rgb * 0.18 + textureLod(uE, uv, 3.5).rgb * 0.22 + textureLod(uE, uv, 5.0).rgb * 0.3;
-  outc += sat(glow, uSat) * uGlow * (uPure > 0.5 ? (uInk > 0.5 ? 0. : 0.25 + 0.75 * a) : 1. - 0.5 * a);
+  outc += sat(glow, uSat) * uGlow * (uPure > 0.5 ? (uInk > 0.5 ? 0. : uBloomBg + (1. - uBloomBg) * a) : 1. - 0.5 * a);
 
   vec2 vq = p / uRes - 0.5;
   outc *= 1. - uVignette * smoothstep(0.25, 0.85, length(vq * vec2(1.0, 1.15)));

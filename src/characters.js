@@ -239,51 +239,55 @@ function person(mb, o = {}) {
   mb.tube([0.0, 1.84, -0.08], [-0.05, 1.58, -0.17], 0.025, 0.015, 3, PAL.red, MAT.CLOTH, 0.9);
 }
 
-// 天间 form: the flying pig (天蓬). Just the pig: a big, round, heavy farm pig that flies anyway,
-// with a long snout, floppy ears that droop over its eyes, and short legs dangling in the air.
-// It faces +z. A few cloud wisps trail from its trotters so it reads as airborne.
-const PIG = { skin: hex('#f4bdb0'), skinDark: hex('#e2a294'), nose: hex('#e79a92'), hoof: hex('#5a3c34'),
-  eye: [0.04, 0.03, 0.03], cloud: [1, 0.95, 0.92] };
+// 天间 form: the flying pig (天蓬). Just the pig, and a cute one: a round body, a big head,
+// a wide snout disc, rosy cheeks, two big floppy ears that fall forward over its eyes,
+// stubby legs and a curly tail. It faces +z. Cloud wisps trail from its trotters.
+const PIG = { skin: hex('#f6c2b6'), skinDark: hex('#eaa89b'), ear: hex('#e38a80'), earIn: hex('#cf6f6c'),
+  nose: hex('#ee9d95'), nostril: hex('#7a3434'), cheek: hex('#f07f86'), hoof: hex('#8a5a50'),
+  eye: [0.05, 0.03, 0.04], cloud: [1, 0.96, 0.93] };
 function flyingPig(mb, o = {}) {
   mb.push(M4.translate(0, 0.25, 0));
-  const S = { mat: MAT.SKIN, noise: 0.02 };
-  // body: one big barrel, a little deeper at the belly
-  mb.blob([0, 0.8, -0.05], [0.56, 0.54, 0.66], { ...S, col: PIG.skin, lat: 10, lon: 16 });
-  mb.blob([0, 0.62, 0.0], [0.5, 0.38, 0.54], { ...S, col: PIG.skinDark, lat: 7, lon: 12 }); // belly
-  mb.blob([0, 0.9, 0.32], [0.5, 0.46, 0.42], { ...S, col: PIG.skin, lat: 8, lon: 12 }); // shoulders
-  // head, set low and forward
-  const hz = 0.68, hy = 0.94;
-  mb.blob([0, hy, hz], [0.36, 0.35, 0.34], { ...S, col: PIG.skin, lat: 9, lon: 14 });
-  mb.blob([0, hy - 0.16, hz + 0.08], [0.3, 0.2, 0.28], { ...S, col: PIG.skinDark, lat: 6, lon: 10 }); // jowls
-  // long snout ending in a flat disc
-  mb.tube([0, hy - 0.06, hz + 0.24], [0, hy - 0.1, hz + 0.46], 0.17, 0.15, 12, PIG.skin, MAT.SKIN, 0, { rings: 2 });
-  mb.blob([0, hy - 0.1, hz + 0.47], [0.155, 0.135, 0.035], { col: PIG.nose, mat: MAT.SKIN, noise: 0, lat: 4, lon: 12 });
+  const S = { mat: MAT.SKIN, noise: 0.015 };
+  // body: a round, plump bean
+  mb.blob([0, 0.78, -0.12], [0.55, 0.52, 0.6], { ...S, col: PIG.skin, lat: 10, lon: 16 });
+  mb.blob([0, 0.6, -0.06], [0.47, 0.36, 0.5], { ...S, col: PIG.skinDark, lat: 7, lon: 12 }); // belly
+  // big head, almost as wide as the body
+  const hz = 0.52, hy = 1.0;
+  mb.blob([0, hy, hz], [0.46, 0.43, 0.42], { ...S, col: PIG.skin, lat: 10, lon: 16 });
+  mb.blob([0, hy - 0.2, hz + 0.06], [0.38, 0.22, 0.34], { ...S, col: PIG.skin, lat: 6, lon: 10 }); // chubby jowls
+  // short, wide snout ending in a big round disc
+  mb.tube([0, hy - 0.08, hz + 0.32], [0, hy - 0.1, hz + 0.45], 0.19, 0.18, 14, PIG.skin, MAT.SKIN, 0, { rings: 2 });
+  mb.blob([0, hy - 0.1, hz + 0.46], [0.19, 0.16, 0.04], { col: PIG.nose, mat: MAT.SKIN, noise: 0, lat: 4, lon: 14 });
   for (const sx of [-1, 1]) {
-    mb.blob([sx * 0.055, hy - 0.1, hz + 0.5], [0.03, 0.05, 0.012], { col: hex('#5a2d2a'), mat: MAT.CLOTH, noise: 0, lat: 3, lon: 5 });
-    // small eyes under heavy lids
-    mb.blob([sx * 0.17, hy + 0.08, hz + 0.27], [0.04, 0.04, 0.025], { col: PIG.eye, mat: MAT.CLOTH, noise: 0, lat: 3, lon: 5 });
-    mb.blob([sx * 0.17, hy + 0.12, hz + 0.26], [0.07, 0.035, 0.04], { col: PIG.skin, mat: MAT.SKIN, noise: 0, lat: 3, lon: 6 });
-    // big floppy ears, hanging forward and down over the eyes
-    mb.with(M4.chain(M4.translate(sx * 0.2, hy + 0.26, hz - 0.02), M4.rotZ(sx * -0.55), M4.rotX(0.75)), () => {
-      mb.blob([sx * 0.06, 0, 0.2], [0.17, 0.03, 0.26], { col: PIG.skinDark, mat: MAT.SKIN, noise: 0.05, lat: 4, lon: 8, aux: 0.4 });
+    mb.blob([sx * 0.065, hy - 0.1, hz + 0.495], [0.035, 0.055, 0.014], { col: PIG.nostril, mat: MAT.EYE, noise: 0, lat: 3, lon: 6 });
+    // round shiny eyes with a catch-light, peeking out under the ears
+    mb.blob([sx * 0.18, hy + 0.02, hz + 0.36], [0.075, 0.085, 0.04], { col: PIG.eye, mat: MAT.EYE, noise: 0, lat: 4, lon: 6 });
+    mb.blob([sx * 0.16, hy + 0.06, hz + 0.395], [0.025, 0.025, 0.012], { col: [1, 1, 1], mat: MAT.SPARK, noise: 0, lat: 2, lon: 4 });
+    // rosy cheeks
+    mb.blob([sx * 0.3, hy - 0.1, hz + 0.26], [0.1, 0.07, 0.05], { col: PIG.cheek, mat: MAT.SKIN, noise: 0, lat: 3, lon: 6 });
+    // big floppy ears: rooted at the top corners of the head, flopping forward over the eyes
+    mb.with(M4.chain(M4.translate(sx * 0.3, hy + 0.34, hz + 0.02), M4.rotZ(sx * -0.6), M4.rotX(0.5)), () => {
+      mb.blob([sx * 0.15, 0.02, 0.12], [0.24, 0.05, 0.26], { col: PIG.ear, mat: MAT.SKIN, noise: 0.02, lat: 5, lon: 10, aux: 0.4 });
+      mb.blob([sx * 0.22, -0.03, 0.32], [0.16, 0.045, 0.16], { col: PIG.ear, mat: MAT.SKIN, noise: 0.02, lat: 4, lon: 8 });
+      mb.blob([sx * 0.15, -0.035, 0.16], [0.15, 0.02, 0.18], { col: PIG.earIn, mat: MAT.SKIN, noise: 0, lat: 3, lon: 8 });
     });
   }
-  // four short legs dangling, swept slightly back as if in flight
-  for (const sx of [-1, 1]) for (const [lz, sw] of [[0.36, 0.12], [-0.42, 0.18]]) {
-    const top = [sx * 0.27, 0.5, lz], bot = [sx * 0.29, 0.12, lz - sw];
-    mb.tube(top, bot, 0.13, 0.075, 8, PIG.skin, MAT.SKIN, 0, { rings: 2 });
-    mb.blob(V.add(bot, [0, -0.04, -0.01]), [0.075, 0.06, 0.08], { col: PIG.hoof, mat: MAT.STONE, noise: 0, lat: 4, lon: 6 });
+  // four stubby legs, paddling the air
+  for (const sx of [-1, 1]) for (const [lz, sw] of [[0.24, 0.06], [-0.46, 0.12]]) {
+    const top = [sx * 0.28, 0.46, lz], bot = [sx * 0.3, 0.2, lz - sw];
+    mb.tube(top, bot, 0.13, 0.1, 8, PIG.skin, MAT.SKIN, 0, { rings: 2 });
+    mb.blob(V.add(bot, [0, -0.03, 0]), [0.095, 0.05, 0.095], { col: PIG.hoof, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
   }
   // curly tail
   const tail = [];
-  for (let i = 0; i <= 8; i++) { const a = i * 0.9; tail.push([Math.sin(a) * 0.05, 0.95 + i * 0.012 + Math.cos(a) * 0.05, -0.7 - i * 0.02]); }
-  for (let i = 0; i < tail.length - 1; i++) mb.tube(tail[i], tail[i + 1], 0.022, 0.02, 4, PIG.skin, MAT.SKIN);
+  for (let i = 0; i <= 10; i++) { const a = i * 0.95; tail.push([Math.sin(a) * 0.06, 0.92 + i * 0.012 + Math.cos(a) * 0.06, -0.72 - i * 0.018]); }
+  for (let i = 0; i < tail.length - 1; i++) mb.tube(tail[i], tail[i + 1], 0.03, 0.026, 5, PIG.skinDark, MAT.SKIN);
   // cloud wisps trailing from the trotters
   if (o.cloud !== false) {
     const r = rng(77);
     for (let i = 0; i < 7; i++) {
-      const z = 0.4 - i * 0.28;
-      mb.blob([r.range(-0.3, 0.3), 0.02 + i * 0.03, z], [0.22 - i * 0.02, 0.1, 0.2], { col: PIG.cloud, mat: MAT.CLOUD, noise: 0.2, seed: i, lat: 4, lon: 7 });
+      const z = 0.3 - i * 0.28;
+      mb.blob([r.range(-0.3, 0.3), 0.06 + i * 0.03, z], [0.24 - i * 0.02, 0.1, 0.2], { col: PIG.cloud, mat: MAT.CLOUD, noise: 0.2, seed: i, lat: 4, lon: 7 });
     }
   }
   mb.pop();
