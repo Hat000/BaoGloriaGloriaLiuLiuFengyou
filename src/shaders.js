@@ -120,6 +120,7 @@ ${MAT_GLSL}
 ${LIGHT_UNIFORMS}
 uniform mat4 uVP; uniform float uAspect, uTileFreq, uStrokes;
 uniform float uRays, uRayLen; uniform vec3 uRayCol;
+uniform int uFineAny, uFineZoneMats, uFineN; uniform vec4 uFineZ[8];
 ${GLSL_NOISE}
 ${LIGHT_FUNCS}
 // screen-space angle (0..1 = 0..PI) of a world direction at P
@@ -250,6 +251,11 @@ void main(){
   oCol = vec4(tonemap(c), float(m) / 255.);
   oData = vec4(encDepth(vd), sway, fogAmt);
   oEmit = vec4(tonemap(emit), 1.);
+  // fine-detail flag: these cells get a half-size glyph grid in the composite
+  bool fine = ((uFineAny >> m) & 1) == 1;
+  if (!fine && ((uFineZoneMats >> m) & 1) == 1)
+    for (int i = 0; i < 8; i++) { if (i >= uFineN) break; if (distance(P, uFineZ[i].xyz) < uFineZ[i].w) fine = true; }
+  dirOut.w = fine ? 1. : 0.;
   oDir = dirOut;
 }`;
 
@@ -292,8 +298,9 @@ void main(){ gl_Position = vec4(P[gl_VertexID], 0., 1.); }`;
 function compositeFS(tables) {
   return `#version 300 es
 precision highp float;
-uniform sampler2D uC, uD, uE, uS, uAtlas;
-uniform float uMarbleBg, uInk;
+uniform sampler2D uC, uD, uE, uS, uAtlas, uAtlasF;
+uniform float uMarbleBg, uInk, uBgSharp, uPure, uPureGain, uPureDen, uPureCut, uInkPaper;
+uniform vec3 uGround, uWB;
 uniform vec2 uRes, uCell, uGrid, uOff, uAtlasGrid;
 uniform vec2 uCamCell;
 uniform float uTime, uBgAmt, uFgGain, uGlow, uVignette, uRaw, uRampGamma, uRampScale, uVoidBg, uCloudBg;
@@ -304,21 +311,31 @@ out vec4 o;
 ${MAT_GLSL}
 ${GLSL_NOISE}
 ${tables}
-struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; vec4 dir; };
+struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; vec4 dir; float fine; };
 float dec(vec4 d){ return d.r + d.g / 255.; }
 Cell fetchCell(ivec2 ci){
   ivec2 g = ivec2(uGrid);
   ci = clamp(ci, ivec2(0), g - 1);
   ivec2 b = ivec2(ci.x * 2, (g.y - 1 - ci.y) * 2);
-  Cell c; c.depth = 9.; c.col = vec3(0);
+  Cell c; c.depth = 9.; c.col = vec3(0); c.fine = 0.;
   for (int i = 0; i < 4; i++) {
     ivec2 t = b + ivec2(i & 1, i >> 1);
     vec4 C = texelFetch(uC, t, 0), D = texelFetch(uD, t, 0);
-    c.col += C.rgb;
+    c.col += C.rgb; c.fine = max(c.fine, texelFetch(uS, t, 0).w);
     float d = dec(D);
     if (d < c.depth) { c.depth = d; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); }
   }
   c.col *= 0.25;
+  return c;
+}
+// one G-buffer texel = one fine (half-size) cell
+Cell fetchFine(ivec2 fi){
+  ivec2 g = ivec2(uGrid) * 2;
+  fi = clamp(fi, ivec2(0), g - 1);
+  ivec2 t = ivec2(fi.x, g.y - 1 - fi.y);
+  vec4 C = texelFetch(uC, t, 0), D = texelFetch(uD, t, 0);
+  Cell c; c.col = C.rgb; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.depth = dec(D);
+  c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); c.fine = 1.;
   return c;
 }
 int pick(int set, float t){
@@ -328,11 +345,13 @@ int pick(int set, float t){
 }
 ${Object.keys(GLYPH_SETS).map((k, i) => `const int S_${k} = ${i};`).join('\n')}
 
-float glyph(int g, vec2 lf){
+float glyph(int g, vec2 lf, bool fine){
   int cols = int(uAtlasGrid.x);
   vec2 slot = vec2(float(g % cols), float(g / cols));
-  lf = clamp(lf, vec2(0.5) / uCell, 1. - vec2(0.5) / uCell);
-  return texture(uAtlas, (slot + lf) / uAtlasGrid).r;
+  vec2 cs = fine ? uCell * 0.5 : uCell;
+  lf = clamp(lf, vec2(0.5) / cs, 1. - vec2(0.5) / cs);
+  vec2 uv = (slot + lf) / uAtlasGrid;
+  return fine ? texture(uAtlasF, uv).r : texture(uAtlas, uv).r;
 }
 
 void main(){
@@ -341,13 +360,17 @@ void main(){
   vec2 c = q / uCell + uGrid * 0.5;
   ivec2 ci = ivec2(floor(c)); vec2 lf = fract(c);
   Cell C = fetchCell(ci);
+  bool fine = C.fine > 0.5 && uRaw < 0.5;
+  vec2 camC = uCamCell;
+  if (fine) { ci = ivec2(floor(c * 2.)); lf = fract(c * 2.); C = fetchFine(ci); camC *= 2.; }
   vec3 col = mix(C.col, C.front, 0.6);
   col = sat(col, uSat);
   float lum = dot(col, vec3(0.3, 0.55, 0.15));
   float L = pow(clamp(lum, 0., 1.), uRampGamma) * uRampScale;
+  if (uPure > 0.5 && uInk < 0.5) L = pow(clamp(L, 0., 1.), uPureDen);
   // ink mode: paper is the light, glyphs are ink laid down where the image is dark
-  if (uInk > 0.5) L = pow(clamp(1. - lum, 0., 1.), uRampGamma) * uRampScale;
-  vec2 wc = vec2(ci) + uCamCell;
+  if (uInk > 0.5) L = (uPure > 0.5 ? 0.22 : 0.12) + 0.8 * pow(clamp(1. - lum, 0., 1.), uRampGamma) * uRampScale;
+  vec2 wc = vec2(ci) + camC + (fine ? 517.3 : 0.);
   float h = hash12(wc), h2 = hash12(wc + 31.7);
   int m = C.mat;
   float t = lum;
@@ -440,30 +463,56 @@ void main(){
   if (C.fog > 0.55 && m != M_SPARK && m != M_FIRE && m != M_FLOWER && h2 < (C.fog - 0.55) * 2.4)
     g = pick(S_MIST, L * 1.05 + (h - .5) * 0.08);
 
+  // pure mode: true darkness is empty space, so shapes read by their silhouettes
+  bool lit = (m == M_FIRE || m == M_SPARK || m == M_GLASS || m == M_PAPER || m == M_RUNE || m == M_GOLD || m == M_FLOWER || m == M_LILY || m == M_GHOST);
+  if (uPure > 0.5 && uInk < 0.5) {
+    if (!lit && lum < uPureCut * (0.5 + h2)) g = G_SPACE;
+    if (lit) fgK *= 1.3;
+    if (lit && (m == M_PAPER || m == M_GLASS)) g = pick(S_CLOUD, 0.2 + L * 0.6 + (h - .5) * 0.1);
+  }
   // occlusion halo: darken cells sitting just behind a nearer neighbour
   float ao = 0.;
   for (int k = 0; k < 4; k++) {
     ivec2 o2 = ivec2(k == 0 ? 1 : k == 1 ? -1 : 0, k == 2 ? 1 : k == 3 ? -1 : 0);
-    Cell N = fetchCell(ci + o2);
+    Cell N; if (fine) N = fetchFine(ci + o2); else N = fetchCell(ci + o2);
     ao = max(ao, smoothstep(0.004, 0.03, C.depth - N.depth));
   }
   float shadeK = 1. - uAOK * ao;
+  // ink on paper: silhouettes are drawn as a contour line so light forms still read
+  bool edge = uInk > 0.5 && uPure > 0.5 && ao > 0.5 && m != M_VOID;
+  if (edge) g = pick(S_GEN, 0.8 + h * 0.15);
+  // white space: bright architecture, cloud and sky give way to bare paper
+  if (uInk > 0.5 && uPure > 0.5 && (m == M_SKIN || m == M_FUR) && !edge) g = pick(S_CLOTH, 0.45 + 0.5 * (1. - lum) + (h - .5) * 0.1);
+  bool paperMat = (m == M_MARBLE || m == M_CLOUD || m == M_VOID || m == M_STONE || m == M_SILK || m == M_ROOF);
+  if (uInk > 0.5 && uPure > 0.5 && !edge && paperMat && lum > uInkPaper * (0.85 + 0.3 * h2)) g = (h2 < 0.06 ? G_DOT : G_SPACE);
 
   if (uRaw > 0.5) { o = vec4(col, 1.); return; }
-  float a = glyph(g, lf);
+  float a = glyph(g, lf, fine);
   vec3 fg = col * fgK * (1.0 + 0.8 * (1. - smoothstep(0., 0.4, lum)));
-  if (uInk > 0.5) { fg = sat(col, 1.6) * mix(0.08, 0.45, lum); bgK = min(max(bgK, uMarbleBg), uMarbleBg + 0.1); }
+  if (uPure > 0.5 && uInk < 0.5) {
+    fg = col * fgK * uPureGain * (0.55 + 0.45 * smoothstep(0.02, 0.35, lum));
+    fg /= max(1., max(fg.r, max(fg.g, fg.b)) * 0.92);   // keep the hue instead of clipping to white
+  }
+  if (uInk > 0.5 && uPure < 0.5) { vec3 cc = sat(col, uSat * 2.2); fg = cc / max(max(cc.r, max(cc.g, cc.b)), 0.05) * mix(0.3, 0.78, smoothstep(0.05, 0.95, lum)); }
+  if (uInk > 0.5 && uPure > 0.5) {
+    // ink on paper: the glyph keeps the object's own colour, a step darker than it is lit, so values hold
+    vec3 cc = sat(col / uWB, uSat * 2.0);
+    fg = cc * 0.62; fg /= max(1., max(fg.r, max(fg.g, fg.b)) / 0.8);
+    if (edge) fg *= 0.6;
+  }
   vec2 suv = vec2(c.x, uGrid.y - c.y) / uGrid;
   vec3 sm = texture(uC, suv).rgb;
   sm = sat(sm, uSat);
-  vec3 bg = mix(col, sm, 0.7) * bgK;
-  if (uInk > 0.5) bg = mix(vec3(0.95, 0.91, 0.83), mix(col, sm, 0.7), 0.78) * bgK;
-  vec3 outc = mix(bg, fg, a) * shadeK;
+  vec3 bg = mix(col, sm, 0.7 * (1. - uBgSharp)) * bgK;
+  // pure glyph mode: no picture under the text, only a flat ground; every glyph carries its own colour
+  if (uPure > 0.5) bg = uGround;
+  if (uInk > 0.5 && uPure < 0.5) { float pv = 1. - 0.06 * smoothstep(0.3, 0.9, length(vec2(c.x / uGrid.x, c.y / uGrid.y) - 0.5)); bg = mix(vec3(0.955, 0.93, 0.875), sat(col, uSat * 1.4) * 1.08, 0.3) * pv; }
+  vec3 outc = uInk > 0.5 ? mix(bg, fg * shadeK, a) : mix(bg, fg, a) * shadeK;
 
   // bloom from emissive buffer
   vec2 uv = (vec2(c.x, uGrid.y - c.y)) / uGrid;
   vec3 glow = textureLod(uE, uv, 2.0).rgb * 0.18 + textureLod(uE, uv, 3.5).rgb * 0.22 + textureLod(uE, uv, 5.0).rgb * 0.3;
-  outc += sat(glow, uSat) * uGlow * (1. - 0.5 * a);
+  outc += sat(glow, uSat) * uGlow * (uPure > 0.5 ? (uInk > 0.5 ? 0. : 0.25 + 0.75 * a) : 1. - 0.5 * a);
 
   vec2 vq = p / uRes - 0.5;
   outc *= 1. - uVignette * smoothstep(0.25, 0.85, length(vq * vec2(1.0, 1.15)));

@@ -23,6 +23,9 @@
   #head { top: calc(20px + env(safe-area-inset-top, 0px)); left: max(20px, env(safe-area-inset-left, 0px)); text-shadow: 0 0 18px rgba(0,0,0,.9); }
   #title { font: 700 clamp(30px, 5vw, 54px)/1 var(--serif); letter-spacing: .08em; color: var(--bone); }
   #subtitle { margin-top: 8px; font: 400 12px/1.4 var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--mist); }
+  body.paper #head { text-shadow: 0 0 18px rgba(245,238,224,.95); }
+  body.paper #title { color: #3a2a22; } body.paper #subtitle { color: #7a6656; }
+  body.paper .label { color: #3a2a22; text-shadow: 0 0 10px #f3ede2, 0 0 4px #f3ede2; } body.paper .label i { color: #7a6656; }
   #labels { inset: 0; }
   .label { position: absolute; left: 0; top: 0; font: 400 11px/1.5 var(--mono); text-align: center; white-space: nowrap; color: var(--bone); text-shadow: 0 0 10px #000, 0 0 4px #000; }
   .label b { display: block; font-weight: 600; letter-spacing: .06em; }

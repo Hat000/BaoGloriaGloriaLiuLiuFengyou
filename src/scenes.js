@@ -31,6 +31,7 @@ SCENES.yin = (() => {
       exposure: 1.8, water: { y: WATER_Y, col: [0.012, 0.03, 0.04] }, dirt: [0.11, 0.1, 0.1],
       flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.03 },
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
+      pure: true, fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(lampPos, [0, 0.7, 0]), 1.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -114,7 +115,7 @@ function stageEnv(extra = {}) {
     fog: { col: [0.025, 0.04, 0.05], base: -0.2, density: 1.6, amt: 0.35, distStart: 1.5, distEnd: 9, distAmt: 0.9 },
     exposure: 1.9, water: null, dirt: [0.07, 0.07, 0.075],
     flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.06 },
-    wind: 0.5, bg: 0.45, fg: 1.7, glow: 1.0, vignette: 0.55, rampGamma: 0.8, sat: 0.06, redKeep: 1,
+    wind: 0.5, bg: 0.45, fg: 1.7, glow: 1.0, vignette: 0.55, rampGamma: 0.8, sat: 0.06, redKeep: 1, pure: true,
   }, extra);
 }
 function stageGround(mb, w = 10, d = 7) {
@@ -235,6 +236,7 @@ SCENES.yang = (() => {
       exposure: 1.7, water: null, dirt: [0.13, 0.12, 0.11],
       flowers: { a: [0.85, 0.9, 1.0], b: [1.0, 0.85, 0.5], density: 0.012 },
       wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
+      pure: true, pureGain: 2.1, pureCut: 0.07, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(personPos, [0, 1.4, 0]), 2.0], [...handLantern, 0.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -335,15 +337,16 @@ SCENES.tian = (() => {
     camera: { target: [0.6, 10.5, -14], pitch: -0.14, yaw: -0.08, viewH: 13, fov: 0.95, dist: 25 },
     shadowBox: { center: [0, 8, -14], half: 34 },
     env: {
-      moonDir: [0.72, 0.5, 0.25], moonCol: [2.6, 2.15, 1.55], sky: [0.24, 0.26, 0.3], ground: [0.2, 0.16, 0.12],
+      moonDir: [0.72, 0.5, 0.25], moonCol: [2.6, 2.15, 1.55], sky: [0.2, 0.26, 0.38], ground: [0.2, 0.16, 0.12],
       rim: [0.9, 0.75, 0.5],
       fog: { col: [1.0, 0.9, 0.74], base: -2.5, density: 0.5, amt: 0.35, distStart: 22, distEnd: 80, distAmt: 0.75 },
       rays: { amt: 0.3, len: 40, col: [1.0, 0.86, 0.62] },
       exposure: 1.05, water: null, dirt: [0.5, 0.45, 0.4],
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
-      ink: true, strokes: true,
-      wind: 0.5, bg: 0.85, fg: 1.15, glow: 0.6, vignette: 0.32, rampGamma: 0.9, rampScale: 0.82, sat: 1.15,
-      voidBg: 1.0, cloudBg: 0.95, marbleBg: 0.95, voidTop: [0.8, 0.84, 0.88], ao: 0.12, tile: 1.6,
+      strokes: true, bgSharp: 1, pure: true, ink: true, ground2: [0.95, 0.93, 0.88], wb: [1, 0.9, 0.76],
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...pigPos, 2.8]] },
+      wind: 0.5, bg: 0.4, fg: 1.3, glow: 0.6, vignette: 0.32, rampGamma: 0.85, rampScale: 0.85, sat: 1.6,
+      voidBg: 0.55, cloudBg: 0.5, marbleBg: 0.42, voidTop: [0.8, 0.84, 0.88], ao: 0.12, tile: 1.6,
     },
     build() {
       const mb = new MeshBuilder();
@@ -393,7 +396,7 @@ SCENES.tian = (() => {
         mb.with(M4.chain(M4.translate(x, stepY(i), stepZ(i) - run * 0.3), M4.rotY(r.range(-0.5, 0.5) + (r() < 0.6 ? Math.PI : 0)), M4.scale(1.05, 1.05, 1.05)), () => robedFigure(mb, 300 + k));
       }
       // the player: the flying pig, gliding up beside the stairs
-      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(Math.PI * 0.72), M4.rotX(-0.15), M4.scale(1.6, 1.6, 1.6)), () => flyingPig(mb));
+      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.75), M4.rotX(0.1), M4.scale(1.6, 1.6, 1.6)), () => flyingPig(mb));
       return mb.build();
     },
     lights(t) {
@@ -453,7 +456,7 @@ SCENES.pig = turnaround({
     rim: [0.8, 0.55, 0.35],
     fog: { col: [0.85, 0.6, 0.45], base: -1, density: 0.6, amt: 0.2, distStart: 2, distEnd: 9, distAmt: 0.9 },
     exposure: 1.2, water: null, dirt: [0.5, 0.45, 0.4], flowers: { a: [1, 1, 1], b: [1, 1, 1], density: 0 },
-    wind: 0.4, bg: 0.6, fg: 1.25, glow: 0.7, vignette: 0.3, rampGamma: 1.0, rampScale: 0.75, voidBg: 0.7, cloudBg: 0.72, voidTop: [0.4, 0.34, 0.48], ao: 0.12,
+    wind: 0.4, bg: 0.6, fg: 1.25, glow: 0.7, vignette: 0.3, rampGamma: 1.0, rampScale: 0.75, voidBg: 0.7, cloudBg: 0.72, voidTop: [0.4, 0.34, 0.48], ao: 0.12, pure: true, ink: true, ground2: [0.95, 0.93, 0.88], wb: [1, 0.9, 0.8], sat: 1.4, fine: { mats: ['SKIN', 'FUR', 'METAL', 'CLOUD'] },
   },
   lights: () => [],
   ground: (mb) => mb.terrain((x, z) => (fbm(x * 0.3 + 2, z * 0.3) - 0.5) * 0.6 - 1.5, -10, 10, -8, 3, 0.3,

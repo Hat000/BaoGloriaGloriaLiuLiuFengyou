@@ -94,6 +94,16 @@ class AsciiRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // half-size atlas for the fine-detail glyph grid (same slot layout)
+    this.atlasF = buildGlyphAtlas(Math.max(3, Math.round(this.cellW / 2)), Math.max(5, Math.round(this.cellH / 2)), this.font);
+    if (this.atlasFTex) gl.deleteTexture(this.atlasFTex);
+    this.atlasFTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasFTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlasF.canvas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.compProg = this.program(QUAD_VS, compositeFS(glyphTablesGLSL(this.atlas)));
     this.gW = 0; // force G-buffer rebuild
   }
@@ -234,6 +244,12 @@ class AsciiRenderer {
     gl.uniform1f(wp.u.uRays, e.rays ? e.rays.amt : 0);
     gl.uniform1f(wp.u.uRayLen, e.rays ? e.rays.len : 30);
     gl.uniform3fv(wp.u.uRayCol, e.rays ? e.rays.col : [0, 0, 0]);
+    const fe = e.fine || {}, mask = (l) => (l || []).reduce((a, k) => a | (1 << MAT[k]), 0);
+    gl.uniform1i(wp.u.uFineAny, mask(fe.mats));
+    gl.uniform1i(wp.u.uFineZoneMats, mask(fe.zoneMats));
+    const zones = (typeof fe.zones === 'function' ? fe.zones(t) : fe.zones || []).slice(0, 8);
+    const zf = new Float32Array(32); zones.forEach((z, i) => zf.set(z, i * 4));
+    gl.uniform1i(wp.u.uFineN, zones.length); gl.uniform4fv(wp.u.uFineZ, zf);
     this.setLightUniforms(wp.u, cam, t, lights);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
@@ -262,9 +278,12 @@ class AsciiRenderer {
     const cp = this.compProg, u = cp.u;
     gl.useProgram(cp.p);
     const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
-    bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.atlasTex, 'uAtlas'); bind(4, this.gb.tex[3], 'uS');
+    bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.atlasTex, 'uAtlas'); bind(4, this.gb.tex[3], 'uS'); bind(5, this.atlasFTex, 'uAtlasF');
+    gl.uniform1f(u.uPure, e.pure ? 1 : 0); gl.uniform1f(u.uPureGain, e.pureGain ?? 1.7); gl.uniform1f(u.uPureDen, e.pureDen ?? 0.8); gl.uniform1f(u.uPureCut, e.pureCut ?? 0.05); gl.uniform1f(u.uInkPaper, e.inkPaper ?? 0.62);
+    gl.uniform3fv(u.uWB, e.wb || [1, 1, 1]); gl.uniform3fv(u.uGround, e.ground2 || [0.012, 0.012, 0.016]);
     gl.uniform1f(u.uMarbleBg, e.marbleBg ?? 0.75);
     gl.uniform1f(u.uInk, e.ink ? 1 : 0);
+    gl.uniform1f(u.uBgSharp, e.bgSharp ?? 0);
     gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height);
     gl.uniform2f(u.uCell, this.cellW, this.cellH);
     gl.uniform2f(u.uGrid, this.cols, this.rows);
