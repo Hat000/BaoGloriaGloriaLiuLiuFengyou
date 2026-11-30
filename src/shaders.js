@@ -223,7 +223,8 @@ uniform vec2 uRes, uCell, uGrid, uOff, uAtlasGrid;
 uniform vec2 uCamCell;
 uniform float uTime, uBgAmt, uFgGain, uGlow, uVignette, uRaw, uRampGamma, uRampScale, uVoidBg, uCloudBg;
 uniform vec3 uVoidTop;
-uniform float uSat;
+uniform float uSat, uRedKeep, uAOK;
+vec3 sat(vec3 c, float s){ float red = smoothstep(0.06, 0.25, c.r - max(c.g, c.b)) * uRedKeep; return max(mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, mix(s, 1.5, red)), 0.); }
 out vec4 o;
 ${MAT_GLSL}
 ${GLSL_NOISE}
@@ -266,7 +267,7 @@ void main(){
   ivec2 ci = ivec2(floor(c)); vec2 lf = fract(c);
   Cell C = fetchCell(ci);
   vec3 col = mix(C.col, C.front, 0.6);
-  col = max(mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, uSat), 0.);
+  col = sat(col, uSat);
   float lum = dot(col, vec3(0.3, 0.55, 0.15));
   float L = pow(clamp(lum, 0., 1.), uRampGamma) * uRampScale;
   vec2 wc = vec2(ci) + uCamCell;
@@ -343,21 +344,21 @@ void main(){
     Cell N = fetchCell(ci + o2);
     ao = max(ao, smoothstep(0.004, 0.03, C.depth - N.depth));
   }
-  float shadeK = 1. - 0.45 * ao;
+  float shadeK = 1. - uAOK * ao;
 
   if (uRaw > 0.5) { o = vec4(col, 1.); return; }
   float a = glyph(g, lf);
   vec3 fg = col * fgK * (1.0 + 0.8 * (1. - smoothstep(0., 0.4, lum)));
   vec2 suv = vec2(c.x, uGrid.y - c.y) / uGrid;
   vec3 sm = texture(uC, suv).rgb;
-  sm = max(mix(vec3(dot(sm, vec3(0.3, 0.55, 0.15))), sm, uSat), 0.);
+  sm = sat(sm, uSat);
   vec3 bg = mix(col, sm, 0.7) * bgK;
   vec3 outc = mix(bg, fg, a) * shadeK;
 
   // bloom from emissive buffer
   vec2 uv = (vec2(c.x, uGrid.y - c.y)) / uGrid;
   vec3 glow = textureLod(uE, uv, 2.0).rgb * 0.18 + textureLod(uE, uv, 3.5).rgb * 0.22 + textureLod(uE, uv, 5.0).rgb * 0.3;
-  outc += glow * uGlow * (1. - 0.5 * a);
+  outc += sat(glow, uSat) * uGlow * (1. - 0.5 * a);
 
   vec2 vq = p / uRes - 0.5;
   outc *= 1. - uVignette * smoothstep(0.25, 0.85, length(vq * vec2(1.0, 1.15)));
