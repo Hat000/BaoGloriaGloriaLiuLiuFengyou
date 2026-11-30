@@ -32,6 +32,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
 
   R.raw = params.has('raw');
   R.legacy = params.has('legacy');
+  R.show = +(params.get('show') || 0);
   // ?v2=key:value,key:value overrides v2 look values for quick comparisons
   const v2over = (params.get('v2') || '').split(',').filter(Boolean).map((kv) => kv.split(':'));
   const applyOver = () => { if (v2over.length) for (const k in SCENES) if (SCENES[k].env.v2) v2over.forEach(([a, b]) => { SCENES[k].env.v2[a] = parseFloat(b); }); };
@@ -50,8 +51,11 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
   ];
   // the new renderer's own dials (they live in env.v2)
   const TUNE2 = [
-    ['groundAmt', 'Light in the ground', 0, 1, 0.01, 0.5],
-    ['soft', 'Ground softness', 0, 1, 0.01, 1],
+    ['groundAmt', 'Glow: light behind glyphs', 0, 1, 0.01, 0.5],
+    ['darkGlow', 'Glow: dark under shadows', 0, 1, 0.01, 0],
+    ['glowLod', 'Glow softness', 0.5, 4, 0.05, 0.5],
+    ['pack', 'Stroke packing (small glyphs)', 1, 1.6, 0.01, 1],
+    ['minTone', 'Lightest mark on a surface', 0, 0.4, 0.005, 0],
     ['glyphGain', 'Glyph brightness (dark scenes)', 0.6, 3, 0.01, 1.7],
     ['ink', 'Ink depth (light scenes)', 0.15, 1, 0.01, 0.6],
     ['contrast', 'Glyph step from ground', 0, 0.4, 0.005, 0.1],
@@ -70,7 +74,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
     const e = useV2 ? sc.env.v2 : sc.env, LIST = useV2 ? TUNE2 : TUNE, bk = key + (useV2 ? ':v2' : '');
     if (!baseEnv[bk]) baseEnv[bk] = Object.fromEntries(LIST.map(([k, , , , , d]) => [k, e[k] ?? d]));
     const fmt = (v) => (+v).toFixed(v < 10 ? 2 : 1);
-    tuneBody.innerHTML = (isV2 ? `<div class="row seg"><button type="button" id="tNew" class="${useV2 ? 'on' : ''}">New</button><button type="button" id="tOld" class="${useV2 ? '' : 'on'}">Before</button></div>` : '') +
+    tuneBody.innerHTML = (isV2 ? `<div class="row seg"><button type="button" id="tNew" class="${useV2 ? 'on' : ''}">New</button><button type="button" id="tOld" class="${useV2 ? '' : 'on'}">Before</button></div>${useV2 ? `<div class="row seg">${['Both', 'Glow only', 'Strokes only'].map((n, i) => `<button type="button" data-show="${i}" class="${(R.show || 0) === i ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}` : '') +
       LIST.map(([k, name, lo, hi, st, d]) =>
       `<label><span>${name}</span><span id="v_${k}">${fmt(e[k] ?? d)}</span><input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${st}" value="${e[k] ?? d}"></label>`).join('') +
       '<div class="row"><button type="button" id="tReset">Reset</button><button type="button" id="tCopy">Copy values</button></div><output id="tOut"></output>';
@@ -81,6 +85,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
       document.getElementById('v_' + inp.dataset.k).textContent = fmt(inp.value);
       show();
     }));
+    tuneBody.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { R.show = +b.dataset.show; buildTune(key); }; });
     if (isV2) {
       document.getElementById('tNew').onclick = () => { R.legacy = false; buildTune(key); };
       document.getElementById('tOld').onclick = () => { R.legacy = true; buildTune(key); };

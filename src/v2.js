@@ -7,13 +7,16 @@
 //  3. Cell pass, once per size: each cell samples a 2x3 "shape" of the picture under it and takes
 //     the glyph whose own ink shape is closest (within the material's palette), so an edge
 //     through a cell becomes _ | / \ ' , instead of a grey average. It also sets the glyph colour.
-//  4. Composite: smooth ground light + glyphs (with sub-cell offsets and a soft halo) + bloom.
+//  4. Composite: a soft wash of light and shadow + glyphs (packed, with sub-cell offsets and a soft halo) + bloom.
 //  5. Sprites: free glyphs anchored in the world, not on the grid (fireflies, petals, motes).
 //
-// One rule holds it together: the ground carries the light, the glyph carries colour and detail.
+// One rule holds it together: glyphs draw every surface (shape, colour, texture); the ground behind
+// them is only a soft wash of light and cast shadow. No cell shows colour without a glyph on it.
 
 const V2_CHARS = (() => { let s = ''; for (let i = 32; i < 127; i++) s += String.fromCharCode(i); return s; })();
 const V2_COLS = 16, V2_ROWS = 6;
+// strokes carry the picture, so they are cut heavy
+const V2_WEIGHT = 'bold';
 
 // palette per material: 'core' glyphs are free, structural glyphs (edges) cost a little, the rest a lot
 const V2_EDGE = '_-=|/\\\'",.`~^:;!()[]<>';
@@ -30,9 +33,9 @@ function buildAtlasV2(cellW, cellH, font) {
   const draw = (cv, blur) => {
     const g = cv.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
-    let size = cellH * 0.92; g.font = `${size}px ${font}`;
+    let size = cellH * 0.92; g.font = `${V2_WEIGHT} ${size}px ${font}`;
     const adv = g.measureText('M').width; if (adv > cellW * 0.98) size *= (cellW * 0.98) / adv;
-    g.font = `${size}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.font = `${V2_WEIGHT} ${size}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
     if (blur) { g.shadowColor = '#fff'; g.shadowBlur = blur; }
     [...V2_CHARS].forEach((ch, i) => {
       const x = (i % V2_COLS) * cellW, y = Math.floor(i / V2_COLS) * cellH;
@@ -87,7 +90,7 @@ function glyphShapes(atlas) {
 
 const V2_COMMON = `
 uniform sampler2D uC, uD, uE, uS;
-uniform vec3 uGround, uWB; uniform float uGAmt, uGLod, uGSat, uGGain, uSat, uRedKeep, uKey;
+uniform vec3 uGround, uWB; uniform float uGAmt, uGLod, uGSat, uGGain, uSat, uRedKeep, uKey, uDarkGlow, uShow;
 float lum3(vec3 c){ return dot(c, vec3(0.3, 0.55, 0.15)); }
 vec3 sat(vec3 c, float s){ float red = smoothstep(0.06, 0.25, c.r - max(c.g, c.b)) * uRedKeep; return max(mix(vec3(lum3(c)), c, mix(s, 1.5, red)), 0.); }
 // mip sampling with a tent over the mip's own texel, so glow has no blocks or stair-steps
@@ -99,7 +102,10 @@ vec4 smoothLod(sampler2D t, vec2 uv, float lod){
 // the ground: the scene's light, smooth, behind every glyph
 vec3 groundAt(vec2 uv){
   vec3 pic = smoothLod(uC, uv, uGLod).rgb;
-  return min(mix(uGround, sat(pic, uGSat) * uGGain, uGAmt), vec3(1.));
+  vec3 g = min(mix(uGround, sat(pic, uGSat) * uGGain, uGAmt), vec3(1.));
+  // dark glow: cast shadow pools under the glyphs as a soft darkening of the ground
+  float sh = 1. - smoothLod(uE, uv, uGLod).a;
+  return g * mix(vec3(1.), uKey > 0.5 ? vec3(0.62, 0.7, 0.92) : vec3(0.25, 0.3, 0.42), uDarkGlow * sh);
 }
 float decD(vec4 d){ return d.r + d.g / 255.; }
 `;
@@ -108,9 +114,9 @@ const V2_CELL_FS = `#version 300 es
 precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
-uniform int uN, uPass, uBigMask, uNGlyph;
+uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL;
-uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK;
+uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
 ${GLSL_NOISE}
@@ -150,7 +156,7 @@ void main(){
     float lv = 0.5;
     // flowers stay at full glyph size: they are the bold marks of the scene
     if (m == M_FLOWER || m == M_LILY) lv = 0.5;
-    else if (fine > 0.5) lv = 1.;
+    else if (fine > 0.5 || ((uFineMask >> m) & 1) == 1) lv = 1.;
     else if (uAutoFine > 0. && detail * (1. - fogAvg * uFogFine) > uAutoFine) lv = 1.;
     else if (uBigThr > 0. && detail < uBigThr && ((uBigMask >> m) & 1) == 1 && (mats & ~uBigMask) == 0) lv = 0.;
     oA = vec4(lv, detail, 0, 1); oB = vec4(0); oC = vec4(0);
@@ -177,8 +183,10 @@ void main(){
   float shd = (lit || m == M_VOID) ? 0. : (1. - sun) * uShadowK;
   float tone;
   if (uKey < 0.5) tone = pow(la, uGamma) * uScale * (1. - 0.55 * shd);
-  else tone = min(1., uScale * pow(smoothstep(uPaperHi, 0.08, la), uGamma) + 0.25 * shd * smoothstep(0.95, 0.6, la));
+  else tone = min(1., uScale * pow(smoothstep(uPaperHi, 0.08, la), uGamma) + 0.45 * shd * smoothstep(1.0, 0.5, la));
   if (m == M_VOID) tone *= uVoidK;
+  // every surface is drawn: even the palest or dimmest one keeps a light mark
+  else tone = max(tone, uMinTone);
   for (int k = 0; k < 16; k++) {
     float t;
     if (uKey < 0.5) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - uAOK * te[k]; }
@@ -212,8 +220,8 @@ void main(){
     float th = fract(dir.x + jit + 1.) * 3.14159265;
     int sg = (th < 0.52 || th > 2.62) ? ch(45) : (th < 1.31 ? ch(47) : (th < 1.83 ? ch(124) : ch(92)));
     bool line = dir.z > 0.5;
-    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? sg : (h2 < 0.12 ? ch(46) : 0); fixedPick = true; }
-    else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.4 ? ch(46) : 0); fixedPick = true; }
+    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? sg : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
+    else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.03 ? ch(int[4](46, 58, 39, 45)[int(h2 * 3.99)]) : 0); fixedPick = true; }
     else if (m == M_BRUSH) { g = line ? sg : 0; fixedPick = true; }
     else if (line && tmax - tavg < 0.2) { g = sg; fixedPick = true; }
   }
@@ -246,7 +254,7 @@ void main(){
   }
   if (m == M_EYE) g = uKey > 0.5 ? ch(64) : 0;
   // open sky and mist stay mostly empty: a few faint marks, never a wall of text
-  if (m == M_VOID && h2 > 0.22) g = 0;
+  if (m == M_VOID && h2 > uVoidFill) g = 0;
 
   // ---- colours: the ground has the light, the glyph has the colour, a clear step away from the ground
   vec3 fg, bg;
@@ -271,7 +279,9 @@ void main(){
     // ink keeps the hue and deepens it: thin strokes need more colour than the surface they stand for
     vec3 cc = sat(col / uWB, uSat * 1.5);
     float mx = max(cc.r, max(cc.g, cc.b));
-    fg = cc / max(mx, 0.05) * min(mx, 1.) * uInkK;
+    fg = cc / max(mx, 0.05) * min(mx, 1.);
+    fg = mix(fg, fg * fg * (0.6 + 0.4 * fg), uDeep * (m == M_SKIN ? 0.25 : 1.)) * uInkK;
+    fg = mix(fg, fg * vec3(0.55, 0.68, 1.3), shd * 0.6);
     float cap = max(bl - uMinC, 0.03), fl = lum3(fg);
     if (fl > cap) fg *= cap / fl;
     if (lit) fg = mix(fg, cc, 0.5);
@@ -291,7 +301,7 @@ const V2_COMP_FS = `#version 300 es
 precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uC0, uA1, uB1, uC1, uA2, uB2, uC2, uAt0, uAt1, uAt2;
-uniform float uSoft;
+uniform float uSoft, uCrisp, uPack;
 uniform vec2 uRes, uCell, uGrid;
 uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
@@ -328,7 +338,8 @@ void main(){
     else if (L == 1) { A = texelFetch(uA1, n, 0); B = texelFetch(uB1, n, 0); }
     else { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
     vec2 off = (B.rg - 0.5) * 2.;
-    vec2 lf = cl - (vec2(n) + off);
+    // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
+    vec2 lf = (cl - (vec2(n) + off) - 0.5) / (L == 2 ? uPack : 1.) + 0.5;
     if (lf.x < 0. || lf.y < 0. || lf.x >= 1. || lf.y >= 1.) continue;
     int g = int(A.a * 255. + 0.5);
     if (g == 0) continue;
@@ -341,7 +352,8 @@ void main(){
   }
   vec4 cb = L == 0 ? texelFetch(uC0, idx, 0) : (L == 1 ? texelFetch(uC1, idx, 0) : texelFetch(uC2, idx, 0));
   // flat cells melt into a smooth ground, cells with an edge in them keep a crisp one
-  vec3 bg = mix(cb.rgb, groundAt(suv), uSoft * (1. - cb.a));
+  vec3 bg = mix(cb.rgb, groundAt(suv), uSoft * (1. - cb.a * uCrisp));
+  if (uShow > 1.5) bg = uGround;
   // sunlight spilling off bright surfaces (day) and bloom off anything that emits (night)
   vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
   bg += max(wide - 0.6, 0.) * uSunBloom;
@@ -350,14 +362,16 @@ void main(){
   vec3 outc;
   if (uKey < 0.5) {
     // each glyph is a small light: a tight halo of its own colour sits behind it
-    bg += hcol * halo * uHalo * (0.6 + 0.8 * litK);
+    if (uShow < 1.5) bg += hcol * halo * uHalo * (0.6 + 0.8 * litK);
+    if (uShow > 0.5 && uShow < 1.5) a = 0.;
     outc = mix(bg, fg, a);
-    outc += glow * uGlow * (uBloomBg + (1. - uBloomBg) * a);
+    outc += glow * uGlow * (uBloomBg + (1. - uBloomBg) * a) * (uShow > 1.5 ? a : 1.);
   } else {
     // ink: a little bleed into the paper around each glyph
     bg = mix(bg, hcol, halo * uHalo * 0.5);
+    if (uShow > 0.5 && uShow < 1.5) a = 0.;
     outc = mix(bg, fg, a);
-    outc += glow * uGlow * (1. - a);
+    if (uShow < 1.5) outc += glow * uGlow * (1. - a);
   }
   outc += (hash12(p + fract(uTime) * 13.) - 0.5) * uGrain;
   vec2 vq = p / uRes - 0.5;
@@ -458,7 +472,7 @@ Object.assign(AsciiRenderer.prototype, {
       const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
       bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.gb.tex[3], 'uS');
       gl.uniform3fv(u.uGround, o.ground || [0.012, 0.012, 0.016]);
-      gl.uniform1f(u.uGAmt, o.groundAmt ?? 0.5); gl.uniform1f(u.uGLod, Math.log2(ss) + 0.5); gl.uniform3fv(u.uWB, e.wb || [1, 1, 1]);
+      gl.uniform1f(u.uGAmt, o.groundAmt ?? 0.5); gl.uniform1f(u.uGLod, Math.log2(ss) + (o.glowLod ?? 0.5)); gl.uniform1f(u.uDarkGlow, o.darkGlow ?? 0); gl.uniform1f(u.uShow, this.show || 0); gl.uniform3fv(u.uWB, e.wb || [1, 1, 1]);
       gl.uniform1f(u.uGSat, o.groundSat ?? (e.sat ?? 1.3)); gl.uniform1f(u.uGGain, o.groundGain ?? 1);
       gl.uniform1f(u.uSat, e.sat ?? 1.35); gl.uniform1f(u.uRedKeep, e.redKeep ?? 0); gl.uniform1f(u.uKey, key);
       return bind;
@@ -473,12 +487,13 @@ Object.assign(AsciiRenderer.prototype, {
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
     gl.uniform1f(u.uCut, o.cut ?? 0.05); gl.uniform1f(u.uAOK, o.ao ?? 0.45); gl.uniform1f(u.uEdgeK, o.edge ?? 0.6);
-    gl.uniform1f(u.uShadowK, o.shadow ?? 0); gl.uniform1f(u.uFgGain, o.glyphGain ?? 1.7); gl.uniform1f(u.uInkK, o.ink ?? 0.6);
+    gl.uniform1f(u.uShadowK, o.shadow ?? 0); gl.uniform1f(u.uMinTone, o.minTone ?? 0); gl.uniform1f(u.uDeep, o.deep ?? 0); gl.uniform1f(u.uFgGain, o.glyphGain ?? 1.7); gl.uniform1f(u.uInkK, o.ink ?? 0.6);
     gl.uniform1f(u.uMinC, o.contrast ?? 0.1); gl.uniform1f(u.uPaperHi, o.paper ?? 0.8);
     gl.uniform1f(u.uAutoFine, o.autoFine ?? 0); gl.uniform1f(u.uBigThr, o.bigThr ?? 0); gl.uniform1f(u.uFogFine, o.fogFine ?? 1);
     gl.uniform1i(u.uBigMask, (o.bigMats || []).reduce((a, k) => a | (1 << MAT[k]), 0));
+    gl.uniform1i(u.uFineMask, (o.fineMats || []).reduce((a, k) => a | (1 << MAT[k]), 0));
     gl.uniform1f(u.uJit, o.jitter ?? 0); gl.uniform1f(u.uPalK, o.palette ?? 1.0);
-    gl.uniform1f(u.uDither, o.dither ?? 0.14); gl.uniform1f(u.uVoidK, o.voidK ?? 0.3); gl.uniform1f(u.uSplit, o.split ?? 0.07); gl.uniform1f(u.uMark, o.mark ?? 0.8);
+    gl.uniform1f(u.uDither, o.dither ?? 0.14); gl.uniform1f(u.uVoidK, o.voidK ?? 0.3); gl.uniform1f(u.uVoidFill, o.voidFill ?? 0.22); gl.uniform1f(u.uSplit, o.split ?? 0.07); gl.uniform1f(u.uMark, o.mark ?? 0.8);
     const pass = (rt, n, mode) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.viewport(0, 0, rt.w, rt.h);
       gl.uniform1i(u.uN, n); gl.uniform1i(u.uPass, mode); gl.uniform2i(u.uGridL, rt.w, rt.h);
@@ -495,7 +510,7 @@ Object.assign(AsciiRenderer.prototype, {
     b2(4, v.lvl.tex[0], 'uLvl');
     v.rt.forEach((r, i) => { b2(5 + i * 3, r.tex[0], 'uA' + i); b2(6 + i * 3, r.tex[1], 'uB' + i); b2(7 + i * 3, r.tex[2], 'uC' + i); });
     v.at.forEach((tx, i) => b2(14 + i, tx, 'uAt' + i));
-    gl.uniform1f(u2.uSoft, o.soft ?? 1);
+    gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform1f(u2.uRaw, this.raw ? 1 : 0); gl.uniform1f(u2.uHalo, o.halo ?? 0.25); gl.uniform1f(u2.uGlow, e.glow ?? 1);
     gl.uniform1f(u2.uBloomBg, o.bloomBg ?? 0.6); gl.uniform1f(u2.uVignette, e.vignette ?? 0.45); gl.uniform1f(u2.uSunBloom, o.sunBloom ?? 0);

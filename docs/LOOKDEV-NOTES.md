@@ -86,7 +86,7 @@ All of these are opt-in per scene, in `src/scenes.js`.
 
 Opt-in per scene with `env.v2 = { ... }`. The old path is untouched and every scene still carries its old settings, so `?legacy=1` (or the New / Before switch in the tune panel) shows any scene through the old path. `LEGACY=1` does the same for `tools/shoot.mjs`, and `V2=key:value,key:value` overrides look values for quick tests.
 
-**The rule: the ground carries the light, the glyph carries colour and detail.** It combines Fengyou's three strategies like this.
+**The round-9 rule (revised in round 10 below): the ground carries the light, the glyph carries colour and detail.** It combines Fengyou's three strategies like this.
 
 1. **Glow behind the glyphs is a per-cell ground, not a blurred picture.**
    - Each cell gets its own ground colour, as in text-mode art and in round-1 阴间. It is crisp where the cell holds an edge and melts into a smooth ground where the cell is flat (`soft`).
@@ -109,6 +109,28 @@ Open after round 9:
 - Fengyou's verdict on how much light should sit in the ground in 天间.
 - The sky marks on the pig sheet are a little busy.
 - Not yet checked in motion with a moving camera. Free glyphs and wind lean are animated, but the grid itself still snaps.
+
+## Round 10: brush leads, glow supports
+
+Fengyou's correction after round 9: too much was resting on glow and colour blocks. Some cells showed colour with no glyph at all. The target is about 60-40, brush to glow. Glow is for lighting only: which side is brighter, and shadows, including a dark glow.
+
+**The rule now: glyphs draw every surface (shape, colour, texture). The ground behind them is only a soft wash of light and cast shadow. No cell shows colour without a glyph on it.**
+
+What changed in `src/v2.js`:
+- **No colour blocks.** `crisp: 0` with `soft: 1` removes the per-cell two-tone ground. The ground is a smooth wash (`glowLod`, in mip levels above the cell) at a lower amount (`groundAmt` about 0.3 at night, 0.18 in 天间).
+- **Dark glow** (`darkGlow`): cast shadow, read from the sun-visibility channel, darkens and cools the wash.
+- **Every surface keeps a mark** (`minTone`). Grass and roof cells between strokes get short marks instead of staying empty.
+- **Tighter strokes.** Glyphs are cut bold (`V2_WEIGHT`). `fineMats` forces half-size glyphs for whole materials (grass, roof, brush, leaf in 阳间). `pack` draws half-size glyphs larger than their pitch so neighbours touch. `autoFine` thresholds are lower.
+- **Deeper ink in light scenes** (`deep`), more hatching in shadow, and shadow ink leans blue.
+- `voidFill` sets how many sky cells carry a mark (pig sheet 0.06).
+
+How the balance is checked: `SHOW=2` renders strokes only on the flat ground, `SHOW=1` renders glow only (`?show=` in the page, and Both / Glow only / Strokes only in the tune panel). Brush share is the contrast (standard deviation of brightness) of the strokes-only image over the sum of both. It is a rough measure, not a perceptual one. Round 10 values: 阴间 69%, lamp 63%, cast 66%, 阳间 night 65%, 阳间 day 75%, person 70%, 天间 66%, pig 72%. The test that matters is that the strokes-only view reads as the full picture on its own.
+
+Stills are in the project files under `ascii-lookbook/round10/`: `<scene>.png`, `<scene>_before_after.png` (round 9 against now) and `<scene>_strokes_glow.png`.
+
+Open after round 10:
+- 天间 is fully drawn by glyphs but still the palest view. The reds and the marble shadows could take more weight.
+- Not yet checked in motion with a moving camera, or for frame rate on a real GPU.
 
 ## Where things are
 
