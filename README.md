@@ -1,5 +1,7 @@
 # 引魂灯 · ASCII look-development
 
+> Look-dev status, decisions and next steps: see [docs/LOOKDEV-NOTES.md](docs/LOOKDEV-NOTES.md).
+
 Look-development for an ASCII game about a soul-guiding lamp (引魂灯) searching for how it died, across three worlds: 阴间 (the underworld), 阳间 (the mortal world) and 天间 (the heavenly realm).
 
 This is **not a prototype yet**. It is a set of style frames and character sheets rendered with the real ASCII renderer the game would use, so the look can be judged and changed before gameplay work starts.
