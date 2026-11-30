@@ -120,7 +120,7 @@ ${MAT_GLSL}
 ${LIGHT_UNIFORMS}
 uniform mat4 uVP; uniform float uAspect, uTileFreq, uStrokes;
 uniform float uRays, uRayLen; uniform vec3 uRayCol;
-uniform int uFineAny, uFineZoneMats, uFineN; uniform vec4 uFineZ[8];
+uniform int uFineAny, uFineZoneMats, uFineN; uniform vec4 uFineZ[8]; uniform float uHero;
 ${GLSL_NOISE}
 ${LIGHT_FUNCS}
 // screen-space angle (0..1 = 0..PI) of a world direction at P
@@ -256,7 +256,8 @@ void main(){
   bool fine = ((uFineAny >> m) & 1) == 1;
   if (!fine && ((uFineZoneMats >> m) & 1) == 1)
     for (int i = 0; i < 8; i++) { if (i >= uFineN) break; if (distance(P, uFineZ[i].xyz) < uFineZ[i].w) fine = true; }
-  dirOut.w = fine ? 1. : 0.;
+  // 1 = the player (game), 0.75 = fine detail, 0 = plain
+  dirOut.w = uHero > 0.5 ? 1. : (fine ? 0.75 : 0.);
   oDir = dirOut;
 }`;
 

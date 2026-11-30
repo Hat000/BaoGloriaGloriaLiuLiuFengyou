@@ -116,6 +116,7 @@ ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
+uniform float uFill, uFloor, uHero;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -129,7 +130,7 @@ void main(){
   float step_ = float(uN) / 4., lod = max(log2(step_), 0.);
   float tl[16]; float te[16]; vec3 tc[16];
   float dmin = 9., lmin = 9., lmax = 0., fine = 0., emax = 0.; int m = 0; float sway = .5, fog = 0., sun = 1.; vec4 dir = vec4(0);
-  vec3 avg = vec3(0), front = vec3(0); int mats = 0; float fogAvg = 0.;
+  vec3 avg = vec3(0), front = vec3(0); int mats = 0; float fogAvg = 0., heroN = 0.;
   for (int k = 0; k < 16; k++) {
     vec2 tp = vec2(b) + (vec2(float(k & 3), float(k >> 2)) + 0.5) * step_;
     ivec2 ti = clamp(ivec2(tp), ivec2(0), gs - 1);
@@ -143,7 +144,7 @@ void main(){
     }
     te[k] = e; emax = max(emax, e);
     tc[k] = C.rgb; float l = lum3(sat(C.rgb, uSat)); tl[k] = l; lmin = min(lmin, l); lmax = max(lmax, l);
-    avg += C.rgb; fine = max(fine, S.w); fogAvg += D.a;
+    avg += C.rgb; fine = max(fine, S.w); fogAvg += D.a; heroN += S.w > 0.9 ? 1. : 0.;
     int mk = int(texelFetch(uC, ti, 0).a * 255. + .5); mats |= (1 << mk);
     if (d < dmin) { dmin = d; front = C.rgb; m = mk; sway = D.b; fog = D.a; dir = S; sun = texelFetch(uE, ti, 0).a; }
   }
@@ -170,7 +171,12 @@ void main(){
 
   // ---- two tones per cell: split the 16 spots into a light and a dark group
   float thr = (lmin + lmax) * 0.5, contrast = lmax - lmin;
-  float two = smoothstep(uSplit, uSplit * 2.5, contrast);
+  // the player (fine-detail zones, in the game): split tones sooner, cut contours deeper and keep the
+  // shape sharper, so small features (eyes, ribs, a tassel, a sash) survive at half glyph size
+  float hk = heroN > 0.5 ? uHero : 0.;
+  // a cell on the player's silhouette (part player, part world)
+  float rim = (heroN > 0.5 && heroN < 15.5) ? uHero : 0.;
+  float two = smoothstep(uSplit * (1. - 0.6 * hk), uSplit * (2.5 - 1.5 * hk), contrast);
   vec3 cL = vec3(0), cD = vec3(0); float wL = 0., wD = 0.; float sk[16];
   for (int k = 0; k < 16; k++) {
     float s = smoothstep(thr - 0.03, thr + 0.03, tl[k]); sk[k] = s;
@@ -194,7 +200,7 @@ void main(){
   else tone = max(tone, uMinTone);
   for (int k = 0; k < 16; k++) {
     float t;
-    if (dk) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - uAOK * te[k]; }
+    if (dk) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - min(1., uAOK * (1. + 0.8 * hk)) * te[k]; }
     else { t = mix(tone, (1. - sk[k]) * max(tone, uMark), two); t = max(t, uEdgeK * te[k]); }
     int col = (k & 3) >> 1, row = 3 - (k >> 2);       // row 0 = top of the cell
     // 4 sample rows -> 3 shape rows: the middle rows count for both neighbours
@@ -206,7 +212,7 @@ void main(){
   float tmax = 0., tavg = 0.;
   for (int z = 0; z < 6; z++) { T[z] /= 1.5; tmax = max(tmax, T[z]); tavg += T[z] / 6.; }
   // sharpen the shape: keep the strongest zone, push the weak ones down
-  for (int z = 0; z < 6; z++) T[z] = clamp(tmax * pow(T[z] / max(tmax, 1e-4), uEnh) + (h - 0.5) * 0.07, 0., 1.);
+  for (int z = 0; z < 6; z++) T[z] = clamp(tmax * pow(T[z] / max(tmax, 1e-4), uEnh * (1. + 0.5 * hk)) + (h - 0.5) * 0.07 * (1. - hk), 0., 1.);
 
   // the mark takes the colour of its own group, the ground the colour of the other
   vec3 markC = dk ? cL : cD, restC = dk ? cD : cL;
@@ -260,6 +266,10 @@ void main(){
   if (m == M_EYE) g = !dk ? ch(64) : 0;
   // open sky and mist stay mostly empty: a few faint marks, never a wall of text
   if (m == M_VOID && h2 > uVoidFill) g = 0;
+  // Fengyou's rule: every cell carries a glyph. A cell left empty above gets the faintest mark,
+  // a dim stipple a step off its ground, so no patch of the picture is glow alone.
+  if (g == 0 && uFill > 0.5) g = uN > uSS ? ch(int[5](58, 45, 126, 61, 59)[int(h2 * 4.99)])   // a double-size cell needs a mark that spans it
+                                          : ch(int[6](46, 96, 39, 44, 46, 58)[int(h2 * 5.99)]);
 
   // ---- colours: the ground has the light, the glyph has the colour, a clear step away from the ground
   vec3 fg, bg;
@@ -274,8 +284,12 @@ void main(){
     if (m == M_FIRE || m == M_GLASS || m == M_PAPER || m == M_SPARK) fg = mix(fg, vec3(max(fg.r, max(fg.g, fg.b))), 0.2);
     fg *= mix(1., 0.42, shd); fg *= mix(vec3(1.), vec3(0.75, 0.87, 1.15), shd);
     fg /= max(1., max(fg.r, max(fg.g, fg.b)) * 0.95);
-    float need = bl + uMinC * (1. - 0.6 * shd), fl = lum3(fg);
-    if (fl < need) fg = fg * min(need / max(fl, 1e-3), 3.);
+    // ...and never so close to the ground that the cell reads as glow alone
+    float need = bl + max(uMinC * (1. - 0.6 * shd), uFloor), fl = lum3(fg);
+    if (fl < need) fg = fl > 0.02 ? fg * min(need / fl, 3.) : fg + (need - fl);
+    if (lum3(fg) < need) fg += need - lum3(fg);
+    // the player reads first: richer colour, and a dark rim of ground around its silhouette
+    if (hk > 0.) { fg = min(sat(fg, 1. + 0.35 * hk) * (1. + 0.15 * hk), vec3(1.)); }
     fg = min(fg, vec3(1.));
   } else {
     bg = mix(uGround, sat(bgc, uGSat) * uGGain, uGAmt);
@@ -287,7 +301,7 @@ void main(){
     fg = cc / max(mx, 0.05) * min(mx, 1.);
     fg = mix(fg, fg * fg * (0.6 + 0.4 * fg), uDeep * (m == M_SKIN ? 0.25 : 1.)) * uInkK;
     fg = mix(fg, fg * vec3(0.55, 0.68, 1.3), shd * 0.6);
-    float cap = max(bl - uMinC, 0.03), fl = lum3(fg);
+    float cap = max(bl - max(uMinC, uFloor), 0.03), fl = lum3(fg);
     if (fl > cap) fg *= cap / fl;
     if (lit) fg = mix(fg, cc, 0.5);
   }
@@ -298,7 +312,7 @@ void main(){
     if (m == M_GRASS || m == M_FLOWER || m == M_LEAF) off.x += (sway - 0.5) * uJit * 0.8;
   }
   oA = vec4(fg, float(g) / 255.);
-  oB = vec4(off * 0.5 + 0.5, lit ? 1. : 0., 1.);
+  oB = vec4(off * 0.5 + 0.5, lit ? 1. : 0., 1. - 0.5 * rim);   // a < 1: on the player's rim
   oC = vec4(bg, two);
 }`;
 
@@ -306,7 +320,7 @@ const V2_COMP_FS = `#version 300 es
 precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uC0, uA1, uB1, uC1, uA2, uB2, uC2, uAt0, uAt1, uAt2;
-uniform float uSoft, uCrisp, uPack;
+uniform float uSoft, uCrisp, uPack, uRim;
 uniform vec2 uRes, uCell, uGrid, uOff;
 uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
@@ -359,6 +373,9 @@ void main(){
   // flat cells melt into a smooth ground, cells with an edge in them keep a crisp one
   vec3 bg = mix(cb.rgb, groundAt(suv), uSoft * (1. - cb.a * uCrisp));
   if (uShow > 1.5) bg = uGround;
+  // a dark rim of ground around the player's silhouette, so it reads against a busy world
+  float rimK = 2. * (1. - (L == 0 ? texelFetch(uB0, idx, 0).a : (L == 1 ? texelFetch(uB1, idx, 0).a : texelFetch(uB2, idx, 0).a)));
+  bg = mix(bg, uGround * 0.35, uRim * rimK);
   // sunlight spilling off bright surfaces (day) and bloom off anything that emits (night)
   vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
   bg += max(wide - 0.6, 0.) * uSunBloom;
@@ -491,6 +508,7 @@ Object.assign(AsciiRenderer.prototype, {
     bind(4, v.gd, 'uGD');
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
     const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
+    gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
     gl.uniform1f(u.uCut, o.cut ?? 0.05); gl.uniform1f(u.uAOK, o.ao ?? 0.45); gl.uniform1f(u.uEdgeK, o.edge ?? 0.6);
@@ -517,7 +535,7 @@ Object.assign(AsciiRenderer.prototype, {
     b2(4, v.lvl.tex[0], 'uLvl');
     v.rt.forEach((r, i) => { b2(5 + i * 3, r.tex[0], 'uA' + i); b2(6 + i * 3, r.tex[1], 'uB' + i); b2(7 + i * 3, r.tex[2], 'uC' + i); });
     v.at.forEach((tx, i) => b2(14 + i, tx, 'uAt' + i));
-    gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
+    gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);
     gl.uniform1f(u2.uRaw, this.raw ? 1 : 0); gl.uniform1f(u2.uHalo, o.halo ?? 0.25); gl.uniform1f(u2.uGlow, e.glow ?? 1);

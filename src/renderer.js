@@ -115,7 +115,7 @@ class AsciiRenderer {
     const pad = this.snap ? 6 : 2;
     let cols = Math.ceil(W / this.cellW) + pad, rows = Math.ceil(H / this.cellH) + pad;
     const v2 = this.useV2();
-    const ss = v2 ? 4 : SS;
+    const ss = v2 ? (this.scene.env.v2.ss || 4) : SS;   // the game samples 8x8 per cell for finer glyph shapes
     if (v2) { cols += cols & 1; rows += rows & 1; }   // double-size glyphs need an even grid
     if (cols === this.cols && rows === this.rows && this.gW && ss === this.ss) return;
     this.cols = cols; this.rows = rows; this.ss = ss;
@@ -164,14 +164,17 @@ class AsciiRenderer {
   drawAll(prog) {
     const gl = this.gl;
     gl.uniformMatrix4fv(prog.u.uModel, false, M4.ident());
+    if (prog.u.uHero) gl.uniform1f(prog.u.uHero, 0);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
     for (const a of this.actors || []) {
       if (!a.mesh || a.hidden) continue;
       gl.uniformMatrix4fv(prog.u.uModel, false, a.model);
+      if (prog.u.uHero) gl.uniform1f(prog.u.uHero, a.hero ? 1 : 0);
       gl.bindVertexArray(a.mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, a.mesh.count);
     }
+    if (prog.u.uHero) gl.uniform1f(prog.u.uHero, 0);
   }
 
   resize(cssW, cssH) {

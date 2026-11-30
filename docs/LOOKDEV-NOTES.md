@@ -161,3 +161,13 @@ The camera moves only in whole steps of 2 cells across the screen, so every surf
 `node tools/jitter.mjs <world>` pans one pixel per frame with the clock frozen and measures change beyond the pan. Mean change per frame (0-255 scale): 阴间 0.07 snapped against 19.2 unsnapped; 阳间 0.07; 天间 0.15. The small spike on each 2-cell step is the widest bloom mip. `?nosnap` in the page shows the old behaviour.
 
 `node tools/play.mjs <outDir> <world> "w:2,d+shift:1" [every]` holds keys for a number of seconds and saves frames.
+
+### Round 2 of the playable (Fengyou's notes)
+
+- **Every cell carries a glyph** (rule from Fengyou: a cell that is only glow breaks the ASCII feel). In `src/v2.js`, a cell left empty gets the faintest stipple (`. ` ' , :`, or `: - ~ = ;` in a double-size cell), and every glyph sits at least `floor` (0.12) off its ground, so dark patches still read as marks. On by default (`fill`, `floor` in `env.v2`), so the lookbook follows the rule too.
+- **Smaller heroes:** lamp 2.4 → 2.0, person 1.5 → 1.3, pig 1.3 → 1.1 (`HERO_SCALE` in `src/game.js`).
+- **More detail:** the game samples the G-buffer at 8x8 per cell (`env.v2.ss`, lookbook stays at 4x4), so half-size glyphs match a real 4x4 shape. The player is flagged in the G-buffer (`uHero`, `S.w = 1`). In the dark worlds its cells get sharper contours and richer colour (`heroDetail`), and its silhouette a dark rim of ground (`rim`, off on 天间's toned ground). `?ss=4` and `?nodetail` in the page switch these off.
+- **Animation:** pose options on the characters (defaults leave the lookbook pixel-identical): `soulLamp` `tassel`, `person` `arm`, `lanternSwing`, `head`, `stride`, `flyingPig` `paddle`, `paddleAmt`, `ear`, `wag`. The game bakes keyframe sets per form:
+  - Lamp: 25 tassel poses driven by a damped pendulum on the lamp's acceleration, a blink every few seconds, a quicker bob while moving, and a slow look-around after standing still.
+  - Person: 16-frame walk and run cycles (Shift) on distance travelled, so feet don't slide. The free arm swings, the lantern rocks or streams back, and the body leans and rolls when running. A 7-second idle loop breathes, lets the lantern drift and looks to each side.
+  - Pig: 12-frame paddle cycles, soft while drifting (ears flopped forward, tail wagging) and hard while flying (ears blown back). It banks into turns and rears slightly when it stops.

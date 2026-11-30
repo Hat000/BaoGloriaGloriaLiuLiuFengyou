@@ -17,7 +17,7 @@ SCENES.yin = (() => {
   const lampPos = [1.3, H(1.3, 6.4) + 0.9, 6.4];
   // the player. The game moves hero.p and draws the lamp itself (hero.live); the lookbook leaves it here.
   const hero = { p: lampPos.slice(), yaw: Math.PI * 0.85, live: false };
-  const flameAt = () => V.add(hero.p, [0, 0.72, 0.0]);
+  const flameAt = () => V.add(hero.p, [0, hero.live ? 0.6 : 0.72, 0.0]);
   const solids = [];
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);
@@ -36,7 +36,7 @@ SCENES.yin = (() => {
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
       v2: { autoFine: 0.1, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.3, soft: 1, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
         autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
-      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 0.7, 0]), 1.9]] },
+      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => hero.live ? [[...V.add(hero.p, [0, 0.6, 0]), 1.7]] : [[...V.add(hero.p, [0, 0.7, 0]), 1.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -121,7 +121,7 @@ SCENES.yin = (() => {
       ground(x, z) {
         let g = H(x, z);
         if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) g = Math.max(g, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
-        return g + 0.9;
+        return g + 0.8;
       },
       // the river of forgetting can only be crossed on the bridge
       blocked(x, z) { return !(Math.abs(x) < 0.85 && Math.abs(z) < 5.5) && H(x, z) < WATER_Y + 0.12; },
@@ -268,7 +268,7 @@ SCENES.yang = (() => {
       wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
       v2: { fineMats: ['GRASS', 'ROOF', 'BRUSH', 'LEAF'], autoFine: 0.08, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.006, 0.009, 0.014], groundAmt: 0.3, soft: 1, glyphGain: 1.9, cut: 0.06, contrast: 0.08, ao: 0.45,
         autoFine: 0.14, bigMats: ['VOID'], bigThr: 0.05, jitter: 0.35, halo: 0.3, bloomBg: 0.7, split: 0.06 },
-      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 1.4, 0]), 2.0], [...lanternAt(), 0.9]] },
+      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => hero.live ? [[...V.add(hero.p, [0, 1.2, 0]), 1.8], [...lanternAt(), 0.8]] : [[...V.add(hero.p, [0, 1.4, 0]), 2.0], [...lanternAt(), 0.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -365,7 +365,7 @@ SCENES.yang = (() => {
       ground: (x, z) => H(x, z),
       blocked: () => false,
       // the lantern on its stick, in the person's own frame (x right, z forward, already scaled)
-      glowLocal: [0.48, 1.58, 1.29],
+      glowLocal: [0.42, 1.37, 1.12],
       exits: [{ x: laneX(-10.6), z: -10.6, r: 1.1, to: 'tian', text: '登天 · up the lane to 天间' }],
     },
     labels: [],
@@ -419,7 +419,7 @@ SCENES.tian = (() => {
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
       strokes: true, pure: true, ink: true, wb: [1, 0.95, 0.88], ground2: [0.06, 0.055, 0.05], glowBg: 1.0, glowLod: 3, bloomBg: 0.6, glow: 0.5,
       inkPaper: 0.7,
-      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: () => [[...hero.p, 3.0]] },
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: () => [[...hero.p, hero.live ? 2.6 : 3.0]] },
       wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
       voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
       v2: { voidFill: 0.05, contrast: 0.12, deep: 0.15, pack: 1.25, autoFine: 0.06, minTone: 0.2, darkGlow: 0.7, glowLod: 2.5, crisp: 0, key: 2, ground: [0.46, 0.53, 0.64], glyphGain: 1.5, groundAmt: 0.15, soft: 1, groundSat: 1.8, ink: 1.2, paper: 0.8, edge: 0.6, shadow: 1, density: 1.0,
