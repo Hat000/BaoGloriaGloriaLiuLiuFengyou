@@ -37,7 +37,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
   // live tuning panel: edits the current scene's env in place
   const TUNE = [
     ['glowBg', 'Glow behind glyphs', 0, 1.2, 0.01, 0],
-    ['glowLod', 'Glow softness', 2, 7.5, 0.1, 4.5],
+    ['glowLod', 'Glow softness', 0.5, 7.5, 0.1, 4.5],
     ['glow', 'Bloom around lights', 0, 2.5, 0.01, 1],
     ['bloomBg', 'Bloom between glyphs', 0, 1, 0.01, 0.25],
     ['pureCut', 'Shadow emptiness', 0, 0.3, 0.005, 0.05],
