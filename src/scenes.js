@@ -330,7 +330,7 @@ SCENES.yangday = (() => {
       moonDir: [-0.5, 0.7, 0.5], moonCol: [3.4, 3.0, 2.4], sky: [0.55, 0.7, 0.95], ground: [0.35, 0.32, 0.2],
       rim: [0.5, 0.55, 0.6],
       fog: { col: [0.72, 0.82, 0.92], base: -0.7, density: 0.8, amt: 0.15, distStart: 12, distEnd: 40, distAmt: 0.55 },
-      exposure: 1.5, sat: 1.5, glowBg: 0.5, glowLod: 4.5, bloomBg: 0.5, glow: 0.4, pureGain: 1.5, pureCut: 0.02, ao: 0.3, ground2: [0.03, 0.04, 0.05],
+      exposure: 1.5, sat: 1.5, glowBg: 0.45, glowLod: 4.5, bloomBg: 0.5, glow: 0.4, pureGain: 1.6, pureCut: 0.0, shadowK: 0.75, ao: 0.3, ground2: [0.03, 0.04, 0.05],
       flowers: { a: [1.0, 0.55, 0.65], b: [1.0, 0.9, 0.4], density: 0.03 },
     }),
     lights: () => [],
@@ -348,23 +348,25 @@ SCENES.tian = (() => {
   const stepY = (i) => i * rise, stepZ = (i) => z0 - i * run;
   const topY = stepY(N), topZ = stepZ(N);
   const landing = (i) => i === 22 || i === 44;
-  const pigPos = [3.0, 5.4, 4.6];
+  const pigPos = [3.4, 6.2, 4.2];
   return {
     title: '天间', subtitle: 'The Heavenly Realm · the stair to the hall above the clouds',
     camera: { target: [0.6, 10.5, -14], pitch: -0.14, yaw: -0.08, viewH: 13, fov: 0.95, dist: 25 },
     shadowBox: { center: [0, 8, -14], half: 34 },
     env: {
-      // late golden light: a low warm sun from the right, rosy-gold haze, the hall glowing above
-      // blue hour above the clouds: cool moonlight on white marble, the hall and lanterns burning gold
-      moonDir: [0.8, 0.5, 0.15], moonCol: [1.3, 1.45, 1.8], sky: [0.04, 0.055, 0.12], ground: [0.03, 0.03, 0.05],
-      rim: [0.45, 0.55, 0.9],
-      fog: { col: [0.24, 0.3, 0.52], base: -2.5, density: 0.5, amt: 0.35, distStart: 22, distEnd: 80, distAmt: 0.7 },
-      exposure: 1.3, water: null, dirt: [0.5, 0.45, 0.4],
+      // high clear sun from the right: white marble blazing, the hall's red pillars and the crowd's
+      // parasols cut out by long, crisp shadows. Shadows carry the picture here, the way glow does at night.
+      moonDir: [0.72, 0.5, 0.25], moonCol: [2.6, 2.2, 1.65], sky: [0.16, 0.2, 0.3], ground: [0.16, 0.13, 0.1],
+      rim: [0.7, 0.62, 0.45],
+      fog: { col: [1.0, 0.92, 0.8], base: -2.5, density: 0.5, amt: 0.3, distStart: 22, distEnd: 80, distAmt: 0.7 },
+      rays: { amt: 0.18, len: 40, col: [1.0, 0.88, 0.66] },
+      exposure: 1.05, water: null, dirt: [0.5, 0.45, 0.4],
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
-      strokes: true, pure: true, ground2: [0.008, 0.012, 0.03], glowBg: 0.32, glowLod: 4.5, bloomBg: 0.85, pureGain: 1.6, pureCut: 0.03,
-      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD'], zones: [[...pigPos, 3.4]] },
-      wind: 0.5, fg: 1.3, glow: 1.0, vignette: 0.4, rampGamma: 0.8, rampScale: 0.95, sat: 1.45,
-      voidTop: [0.03, 0.05, 0.14], ao: 0.25, tile: 1.6,
+      strokes: true, pure: true, ink: true, wb: [1, 0.95, 0.88], ground2: [0.06, 0.055, 0.05], glowBg: 1.05, glowLod: 5, bloomBg: 0.6, glow: 0.5,
+      inkPaper: 0.7,
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: [[...pigPos, 3.0]] },
+      wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
+      voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
     },
     build() {
       const mb = new MeshBuilder();
@@ -415,17 +417,17 @@ SCENES.tian = (() => {
       [[-W / 2 - 2.0, 24, 1.2, 61], [W / 2 + 2.6, 36, 1.2, 63], [-W / 2 - 2.4, 46, 1.1, 65]].forEach(([x, i, s, sd]) =>
         mb.with(M4.translate(x, stepY(i) - 0.4, stepZ(i)), () => brushPine(mb, sd, s, hex('#5d7a5c'))));
       // the crowd of the heavenly court on the steps
-      for (let k = 0; k < 36; k++) {
-        const i = 6 + Math.floor(r() * (N - 14));
+      for (let k = 0; k < 64; k++) {
+        const i = 3 + Math.floor(Math.pow(r(), 1.3) * (N - 12));
         const x = r.range(-W / 2 + 0.6, W / 2 - 0.6) * (r() < 0.3 ? 0.4 : 1);
-        mb.with(M4.chain(M4.translate(x, stepY(i), stepZ(i) - run * 0.3), M4.rotY(r.range(-0.5, 0.5) + (r() < 0.6 ? Math.PI : 0)), M4.scale(1.05, 1.05, 1.05)), () => robedFigure(mb, 300 + k));
+        mb.with(M4.chain(M4.translate(x, stepY(i), stepZ(i) - run * 0.3), M4.rotY(r.range(-0.5, 0.5) + (r() < 0.6 ? Math.PI : 0)), M4.scale(1.05, 1.05, 1.05)), () => robedFigure(mb, 300 + k, { parasol: r() < 0.4 }));
       }
       // the player: the flying pig, gliding up beside the stairs
-      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.55), M4.rotX(0.15), M4.rotZ(0.06), M4.scale(1.3, 1.3, 1.3)), () => flyingPig(mb));
+      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.55), M4.rotX(0.15), M4.rotZ(0.06), M4.scale(1.3, 1.3, 1.3)), () => flyingPig(mb, { elegant: true }));
       return mb.build();
     },
     lights(t) {
-      const L = [{ p: V.add(pigPos, [-2.6, 1.6, 2.4]), r: 7.5, c: [1.5, 1.05, 0.8] }];
+      const L = [{ p: V.add(pigPos, [-2.6, 1.6, 2.4]), r: 6, c: [0.5, 0.4, 0.32] }];
       for (let k = -3; k <= 3; k += 2) L.push({ p: [k * 3.6, topY + 6.6, topZ - 1.6], r: 12, c: V.mul([1.0, 0.62, 0.3], 1.3 + 0.08 * Math.sin(t * 3 + k)) });
       for (let i = 6; i < N; i += 18) for (const sx of [-1, 1]) L.push({ p: [sx * (W / 2 + 0.2), stepY(i) + 1.75, stepZ(i)], r: 5, c: [1.0, 0.6, 0.3] });
       return L.slice(0, 12);

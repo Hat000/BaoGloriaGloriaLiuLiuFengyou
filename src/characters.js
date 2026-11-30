@@ -282,8 +282,34 @@ function flyingPig(mb, o = {}) {
   const tail = [];
   for (let i = 0; i <= 10; i++) { const a = i * 0.95; tail.push([Math.sin(a) * 0.06, 0.92 + i * 0.012 + Math.cos(a) * 0.06, -0.72 - i * 0.018]); }
   for (let i = 0; i < tail.length - 1; i++) mb.tube(tail[i], tail[i + 1], 0.03, 0.026, 5, PIG.skinDark, MAT.SKIN);
+  if (o.elegant) {
+    // a mount of the heavenly court: red silk collar with a small gold bell, a 披帛 sash that floats
+    // in an arc above the back and trails behind, and an auspicious cloud (祥云) to ride on
+    const collar = hex('#a8242a'), gold = hex('#d9ab4f'), sash = hex('#c9343a'), sashIn = hex('#efe2c8');
+    for (let k = 0; k < 14; k++) {
+      const a0 = k / 14 * Math.PI * 2, a1 = (k + 1) / 14 * Math.PI * 2;
+      const P0 = [Math.cos(a0) * 0.47, 0.8 + Math.sin(a0) * 0.42, 0.18], P1 = [Math.cos(a1) * 0.47, 0.8 + Math.sin(a1) * 0.42, 0.18];
+      mb.tube(P0, P1, 0.028, 0.028, 5, collar, MAT.CLOTH);
+    }
+    mb.blob([0, 0.37, 0.24], [0.07, 0.08, 0.07], { col: gold, mat: MAT.GOLD, aux: 0.6, noise: 0, lat: 5, lon: 8 });
+    const pts = [];
+    for (let k = 0; k <= 26; k++) {
+      const u = k / 26;
+      pts.push([0.42 * Math.cos(u * Math.PI * 1.2) - 0.1 * u, 1.18 + 0.32 * Math.sin(u * Math.PI) + 0.12 * Math.sin(u * 9), 0.25 - 1.7 * u]);
+    }
+    for (let k = 0; k < pts.length - 1; k++) mb.tube(pts[k], pts[k + 1], 0.045, 0.045, 4, k % 5 === 0 ? sashIn : sash, MAT.SILK);
+    const cl = hex('#f6f1e8');
+    for (let k = 0; k < 9; k++) {
+      const x = -0.75 + k * 0.19;
+      mb.blob([x, 0.05 + 0.04 * Math.sin(k), -0.1 - 0.05 * Math.cos(k * 1.3)], [0.2, 0.09, 0.32], { col: cl, mat: MAT.CLOUD, noise: 0.05, seed: 90 + k, lat: 4, lon: 8 });
+    }
+    for (const sx of [-1, 1]) for (let k = 0; k < 10; k++) {
+      const a = k * 0.62, rr = 0.2 - k * 0.016;
+      mb.blob([sx * 0.95 + Math.cos(a) * rr * sx, 0.08 + Math.sin(a) * rr, -0.1], [0.05, 0.05, 0.12], { col: cl, mat: MAT.CLOUD, noise: 0, lat: 3, lon: 6 });
+    }
+  }
   // cloud wisps trailing from the trotters
-  if (o.cloud !== false) {
+  if (o.cloud !== false && !o.elegant) {
     const r = rng(77);
     for (let i = 0; i < 7; i++) {
       const z = 0.3 - i * 0.28;

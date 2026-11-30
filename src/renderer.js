@@ -281,7 +281,7 @@ class AsciiRenderer {
     gl.useProgram(cp.p);
     const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
     bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.atlasTex, 'uAtlas'); bind(4, this.gb.tex[3], 'uS'); bind(5, this.atlasFTex, 'uAtlasF');
-    gl.uniform1f(u.uPure, e.pure ? 1 : 0); gl.uniform1f(u.uPureGain, e.pureGain ?? 1.7); gl.uniform1f(u.uPureDen, e.pureDen ?? 0.8); gl.uniform1f(u.uPureCut, e.pureCut ?? 0.05); gl.uniform1f(u.uInkPaper, e.inkPaper ?? 0.62); gl.uniform1f(u.uGlowBg, e.glowBg ?? 0); gl.uniform1f(u.uGlowLod, e.glowLod ?? 4.5); gl.uniform1f(u.uBloomBg, e.bloomBg ?? 0.25); gl.uniform1f(u.uLightKey, e.lightKey ? 1 : 0);
+    gl.uniform1f(u.uPure, e.pure ? 1 : 0); gl.uniform1f(u.uPureGain, e.pureGain ?? 1.7); gl.uniform1f(u.uPureDen, e.pureDen ?? 0.8); gl.uniform1f(u.uPureCut, e.pureCut ?? 0.05); gl.uniform1f(u.uInkPaper, e.inkPaper ?? 0.62); gl.uniform1f(u.uGlowBg, e.glowBg ?? 0); gl.uniform1f(u.uGlowLod, e.glowLod ?? 4.5); gl.uniform1f(u.uBloomBg, e.bloomBg ?? 0.25); gl.uniform1f(u.uLightKey, e.lightKey ? 1 : 0); gl.uniform1f(u.uShadowK, e.shadowK ?? 0);
     gl.uniform3fv(u.uWB, e.wb || [1, 1, 1]); gl.uniform3fv(u.uGround, e.ground2 || [0.012, 0.012, 0.016]);
     gl.uniform1f(u.uMarbleBg, e.marbleBg ?? 0.75);
     gl.uniform1f(u.uInk, e.ink ? 1 : 0);

@@ -250,7 +250,8 @@ void main(){
   float vd = dot(P - uCamPos, uCamFwd);
   oCol = vec4(tonemap(c), float(m) / 255.);
   oData = vec4(encDepth(vd), sway, fogAmt);
-  oEmit = vec4(tonemap(emit), 1.);
+  // a: direct-sun visibility, so the composite can let shadows carry daytime pictures
+  oEmit = vec4(tonemap(emit), shadowAt(P, N) * smoothstep(-0.05, 0.2, dot(N, uMoonDir)));
   // fine-detail flag: these cells get a half-size glyph grid in the composite
   bool fine = ((uFineAny >> m) & 1) == 1;
   if (!fine && ((uFineZoneMats >> m) & 1) == 1)
@@ -299,7 +300,7 @@ function compositeFS(tables) {
   return `#version 300 es
 precision highp float;
 uniform sampler2D uC, uD, uE, uS, uAtlas, uAtlasF;
-uniform float uMarbleBg, uInk, uBgSharp, uPure, uPureGain, uPureDen, uPureCut, uInkPaper, uGlowBg, uGlowLod, uBloomBg, uLightKey;
+uniform float uMarbleBg, uInk, uBgSharp, uPure, uPureGain, uPureDen, uPureCut, uInkPaper, uGlowBg, uGlowLod, uBloomBg, uLightKey, uShadowK;
 uniform vec3 uGround, uWB;
 uniform vec2 uRes, uCell, uGrid, uOff, uAtlasGrid;
 uniform vec2 uCamCell;
@@ -311,7 +312,7 @@ out vec4 o;
 ${MAT_GLSL}
 ${GLSL_NOISE}
 ${tables}
-struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; vec4 dir; float fine; };
+struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; vec4 dir; float fine; float sun; };
 float dec(vec4 d){ return d.r + d.g / 255.; }
 Cell fetchCell(ivec2 ci){
   ivec2 g = ivec2(uGrid);
@@ -323,7 +324,7 @@ Cell fetchCell(ivec2 ci){
     vec4 C = texelFetch(uC, t, 0), D = texelFetch(uD, t, 0);
     c.col += C.rgb; c.fine = max(c.fine, texelFetch(uS, t, 0).w);
     float d = dec(D);
-    if (d < c.depth) { c.depth = d; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); }
+    if (d < c.depth) { c.depth = d; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); c.sun = texelFetch(uE, t, 0).a; }
   }
   c.col *= 0.25;
   return c;
@@ -335,7 +336,7 @@ Cell fetchFine(ivec2 fi){
   ivec2 t = ivec2(fi.x, g.y - 1 - fi.y);
   vec4 C = texelFetch(uC, t, 0), D = texelFetch(uD, t, 0);
   Cell c; c.col = C.rgb; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.depth = dec(D);
-  c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); c.fine = 1.;
+  c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); c.fine = 1.; c.sun = texelFetch(uE, t, 0).a;
   return c;
 }
 int pick(int set, float t){
@@ -476,6 +477,11 @@ void main(){
   }
   // eyes and nostrils: a crisp dark hole on light grounds is drawn as dense dark ink, on dark grounds left empty
   if (m == M_EYE) { g = (uInk > 0.5 || uLightKey > 0.5) ? pick(S_GEN, 0.95) : G_SPACE; }
+  // daylight: cast shadows carry the picture. Shade thins out to sparse, cool, dim glyphs
+  float shd = (uPure > 0.5 && uInk < 0.5 && !lit && m != M_VOID) ? (1. - C.sun) * uShadowK : 0.;
+  // daylight ink: cells in cast shadow get the densest marks, so shade is drawn rather than lit
+  if (uPure > 0.5 && uInk > 0.5 && !lit && m != M_VOID && m != M_EYE && C.sun < 0.5 && h2 < 0.85) g = pick(S_GEN, 0.55 + 0.35 * (1. - lum) + (h - .5) * 0.1);
+  if (shd > 0. && h2 < shd * 0.6) g = (h < 0.25 ? G_DOT : G_SPACE);
   // occlusion halo: darken cells sitting just behind a nearer neighbour
   float ao = 0.;
   for (int k = 0; k < 4; k++) {
@@ -499,6 +505,8 @@ void main(){
     fg = col * fgK * uPureGain * (0.55 + 0.45 * smoothstep(0.02, 0.35, lum));
     fg /= max(1., max(fg.r, max(fg.g, fg.b)) * 0.92);   // keep the hue instead of clipping to white
   }
+  if (shd > 0.) { fg *= mix(1., 0.32, shd); fg *= mix(vec3(1.), vec3(0.72, 0.84, 1.15), shd); }
+  else if (uPure > 0.5 && uShadowK > 0. && !lit) fg *= 1. + 0.18 * uShadowK * C.sun;
   if (uPure > 0.5 && uLightKey > 0.5) {
     // light key: the glow carries the broad light, each glyph carries the local detail, so it is
     // drawn a step brighter than the glow where the surface is brighter, and darker where it is darker
