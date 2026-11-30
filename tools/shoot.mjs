@@ -6,7 +6,7 @@ import fs from 'fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const out = process.argv[2] || 'renders';
-const scenes = process.argv.slice(3).length ? process.argv.slice(3) : ['yin', 'lamp', 'cast', 'yang', 'person', 'tian', 'pig'];
+const scenes = process.argv.slice(3).length ? process.argv.slice(3) : ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'];
 const W = +(process.env.W || 1600), H = +(process.env.H || 900), SCALE = +(process.env.SCALE || 1), T = process.env.T || '4';
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

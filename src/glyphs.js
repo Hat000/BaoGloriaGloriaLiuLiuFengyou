@@ -26,6 +26,7 @@ const GLYPH_SETS = {
   RUNES: ['YX><}{/\\7F#Ψ', false],
   SPARK: ['.+*', false],
   LEAN: ['/\\', false],
+  STROKE: ['-/|\\.', false],
   GLINT: ['*+\'', false],
   LILY: ['oO0@', false],
 };
@@ -81,6 +82,6 @@ function glyphTablesGLSL(atlas) {
   }
   src += `const int G_SPACE = ${atlas.index.get(' ')};\n`;
   src += `const int G_SLASH = ${atlas.index.get('/')};\nconst int G_BSLASH = ${atlas.index.get('\\')};\n`;
-  src += `const int G_BAR = ${atlas.index.get('|')};\n`;
+  src += `const int G_BAR = ${atlas.index.get('|')};\nconst int G_DASH = ${atlas.index.get('-')};\nconst int G_DOT = ${atlas.index.get('.')};\n`;
   return src;
 }

@@ -31,6 +31,7 @@ SCENES.yin = (() => {
       exposure: 1.8, water: { y: WATER_Y, col: [0.012, 0.03, 0.04] }, dirt: [0.11, 0.1, 0.1],
       flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.03 },
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
+      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(lampPos, [0, 0.7, 0]), 1.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -114,7 +115,7 @@ function stageEnv(extra = {}) {
     fog: { col: [0.025, 0.04, 0.05], base: -0.2, density: 1.6, amt: 0.35, distStart: 1.5, distEnd: 9, distAmt: 0.9 },
     exposure: 1.9, water: null, dirt: [0.07, 0.07, 0.075],
     flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.06 },
-    wind: 0.5, bg: 0.45, fg: 1.7, glow: 1.0, vignette: 0.55, rampGamma: 0.8, sat: 0.06, redKeep: 1,
+    wind: 0.5, bg: 0.45, fg: 1.7, glow: 1.0, vignette: 0.55, rampGamma: 0.8, sat: 0.06, redKeep: 1, pure: true,
   }, extra);
 }
 function stageGround(mb, w = 10, d = 7) {
@@ -201,159 +202,242 @@ SCENES.cast = (() => {
 })();
 
 // ---------------------------------------------------------------- 阳间
-function makeYang(night) {
-  const H = (x, z) => (fbm(x * 0.15, z * 0.15) - 0.5) * 0.25 + smoothstep(8, 14, Math.hypot(x, z + 2)) * 0.6;
-  const lampPos = [0.7, 0, 3.3];
-  const lanterns = [[-2.3, 3.3, -2.35], [2.3, 3.3, -2.35]];
-  const stringCols = [[1, 0.2, 0.1], [1, 0.55, 0.12], [1, 0.85, 0.3], [1, 0.35, 0.5], [0.4, 0.75, 1.0]];
-  const stringLan = [];
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8, x = lerp(-5.8, 5.8, t);
-    stringLan.push({ p: [x, 3.0 - Math.sin(t * Math.PI) * 0.9, 1.4], c: stringCols[i % stringCols.length] });
-  }
-  const doorLight = [0, 1.4, -2.0];
+SCENES.yang = (() => {
+  // A hillside village lane at night. Cold moonlight and low mist (the 阴间 palette), but the
+  // mortal world is alive: warm windows, lanterns along the lane, fireflies over tall grass.
+  const laneX = (z) => Math.sin(z * 0.22 + 0.6) * 2.2 - 0.4;
+  const laneD = (x, z) => Math.abs(x - laneX(z));
+  const H = (x, z) => {
+    let h = (fbm(x * 0.13 + 3, z * 0.13 + 1) - 0.5) * 0.9;
+    h += smoothstep(2, -12, z) * 1.4;           // the hill rises toward the back
+    h -= 0.18 * smoothstep(1.6, 0.4, laneD(x, z)); // the lane is worn into the hill
+    return h;
+  };
+  const houses = [
+    { p: [5.4, 0.2], ry: -1.15, w: 5.2, d: 3.6, seed: 2, roofH: 1.6 },
+    { p: [0.9, -8.2], ry: 0.12, w: 6.4, d: 4.0, seed: 5, roofH: 1.9, wallH: 2.7 },
+    { p: [-6.6, -5.0], ry: 0.55, w: 4.4, d: 3.2, seed: 9, roofH: 1.4 },
+    { p: [8.2, -7.6], ry: -0.5, w: 4.6, d: 3.4, seed: 13, roofH: 1.5 },
+    { p: [-3.2, -13.5], ry: 0.2, w: 5.0, d: 3.4, seed: 17, roofH: 1.6 },
+  ];
+  const laneLanterns = [3.8, -1.2, -5.6].map((z, i) => { const x = laneX(z) + (i % 2 ? -1.15 : 1.15); return [x, H(x, z), z]; });
+  const personPos = [laneX(1.6) + 0.15, 0, 1.6];
+  personPos[1] = H(personPos[0], personPos[2]);
+  const handLantern = V.add(personPos, [-0.8, 1.6, 0.8]);
+  const pinePos = [-12.5, 6.5];
   return {
-    title: '阳间', subtitle: night ? 'The Mortal World · the old courtyard at night' : 'The Mortal World · the old courtyard at dusk',
-    camera: { target: [0.3, 1.3, 0.8], pitch: 0.4, yaw: -0.3, viewH: 8.6 },
-    shadowBox: { center: [0, 0, -1], half: 16 },
-    env: night ? {
-      // night: the same cold moonlight and low mist that 阴间 had in round one, with the lanterns as warm islands
-      moonDir: [-0.45, 0.6, -0.65], moonCol: [0.5, 0.68, 0.82], sky: [0.022, 0.036, 0.05], ground: [0.01, 0.012, 0.016],
-      rim: [0.12, 0.22, 0.28],
-      fog: { col: [0.045, 0.075, 0.09], base: 0.4, density: 1.6, amt: 0.5, distStart: 6, distEnd: 22, distAmt: 0.6 },
-      exposure: 1.15, water: null, dirt: [0.11, 0.1, 0.1],
-      flowers: { a: [1.0, 0.6, 0.7], b: [0.7, 0.85, 1.0], density: 0.03 },
-      wind: 0.6, bg: 0.55, fg: 1.7, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
-    } : {
-      // golden hour: warm low sun, blue-violet sky fill, so every surface carries colour
-      moonDir: [-0.55, 0.45, 0.7], moonCol: [1.25, 0.78, 0.45], sky: [0.16, 0.17, 0.3], ground: [0.09, 0.06, 0.04],
-      rim: [0.6, 0.35, 0.3],
-      fog: { col: [0.55, 0.35, 0.4], base: -0.3, density: 1.2, amt: 0.18, distStart: 6, distEnd: 22, distAmt: 0.55 },
-      exposure: 1.3, water: null, dirt: [0.3, 0.2, 0.13],
-      flowers: { a: [1.0, 0.6, 0.7], b: [1.0, 0.85, 0.6], density: 0.03 },
-      wind: 0.7, bg: 0.5, fg: 1.7, glow: 1.0, vignette: 0.4, rampGamma: 0.85, rampScale: 0.95, sat: 1.75,
+    title: '阳间', subtitle: 'The Mortal World · the village lane at night',
+    camera: { target: [1.0, 1.0, -1.2], pitch: 0.58, yaw: -0.3, viewH: 14.5 },
+    shadowBox: { center: [0, 0, -2], half: 18 },
+    env: {
+      moonDir: [-0.5, 0.62, -0.6], moonCol: [0.22, 0.34, 0.5], sky: [0.02, 0.034, 0.05], ground: [0.01, 0.012, 0.016],
+      rim: [0.12, 0.24, 0.3],
+      fog: { col: [0.04, 0.07, 0.085], base: -0.7, density: 1.6, amt: 0.25, distStart: 10, distEnd: 30, distAmt: 0.6 },
+      exposure: 1.7, water: null, dirt: [0.13, 0.12, 0.11],
+      flowers: { a: [0.85, 0.9, 1.0], b: [1.0, 0.85, 0.5], density: 0.012 },
+      wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
+      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(personPos, [0, 1.4, 0]), 2.0], [...handLantern, 0.9]] },
     },
     build() {
       const mb = new MeshBuilder();
-      mb.terrain(H, -16, 16, -16, 12, 0.35,
-        (x, z) => V.lerp([0.07, 0.1, 0.06], [0.1, 0.12, 0.07], fbm(x * 0.3, z * 0.3)),
-        (x, z) => smoothstep(7.5, 5.5, Math.abs(x)) * smoothstep(-6, -4, z) * smoothstep(8, 6, z) + 0.0,
+      mb.terrain(H, -20, 20, -22, 14, 0.3,
+        (x, z) => V.lerp([0.03, 0.075, 0.065], [0.08, 0.1, 0.045], fbm(x * 0.25 + 9, z * 0.25)),
+        (x, z) => smoothstep(1.5, 0.7, laneD(x, z)),
         null, () => 0);
-      // paving grid
-      const r = rng(3);
-      for (let x = -4.5; x <= 4.5; x += 0.75) for (let z = -1.6; z <= 6; z += 0.75) {
-        if (r() < 0.07) continue;
-        const sh = r.range(0.75, 1.15);
-        mb.box([x, H(x, z) + 0.03, z], [0.7, 0.08, 0.7], V.mul(hex('#4f4d4a'), sh), MAT.STONE);
+      const r = rng(11);
+      // flagstones along the lane
+      for (let z = 9; z > -11; z -= 0.5) {
+        const cx = laneX(z);
+        for (let k = -1; k <= 1; k++) {
+          if (r() < 0.22) continue;
+          const x = cx + k * 0.48 + r.range(-0.07, 0.07);
+          mb.box([x, H(x, z) + 0.03, z + r.range(-0.05, 0.05)], [r.range(0.34, 0.44), 0.07, r.range(0.34, 0.44)], V.mul(hex('#5b5e64'), r.range(0.65, 1.05)), MAT.STONE);
+        }
       }
-      mb.with(M4.translate(0, 0, -4.2), () => house(mb, 7.0, 3.2));
-      // side walls with tiled caps
-      for (const sx of [-1, 1]) {
-        mb.box([sx * 6.2, 1.0, 0.5], [0.4, 2.0, 11], hex('#6e6a64'), MAT.STONE);
-        mb.box([sx * 6.2, 2.08, 0.5], [0.8, 0.16, 11.2], C.roofTile, MAT.ROOF);
-      }
-      lanterns.forEach((p) => mb.with(M4.translate(...p), () => paperLantern(mb, C.paperRed, 1.1)));
-      mb.with(M4.translate(-4.6, H(-4.6, 3.2), 3.2), () => blossomTree(mb, 5, 1.2, [0.85, 0.32, 0.45]));
-      mb.with(M4.translate(3.6, H(3.6, 2.4), 2.4), () => well(mb));
-      mb.with(M4.translate(5.0, H(5, -1.8), -1.8), () => bamboo(mb, 4, 11));
-      mb.with(M4.translate(-5.2, H(-5.2, 5.5), 5.5), () => bamboo(mb, 9, 7));
-      // the player, as a person, holding a small lantern
-      mb.with(M4.chain(M4.translate(lampPos[0], H(lampPos[0], lampPos[2]), lampPos[2]), M4.rotY(Math.PI * 0.8)), () => person(mb, { step: 0.4 }));
-      // a string of festival lanterns across the courtyard
-      for (let i = 0; i < stringLan.length - 1; i++) mb.tube(V.add(stringLan[i].p, [0, 0.45, 0]), V.add(stringLan[i + 1].p, [0, 0.45, 0]), 0.012, 0.012, 3, C.barkDark, MAT.WOOD);
-      stringLan.forEach((L) => mb.with(M4.translate(...L.p), () => paperLantern(mb, L.c, 0.75)));
-      // flower pots by the steps
-      [[-1.6, 1.6], [1.6, -1.6]].forEach(([x, z], i) => {
-        mb.tube([x, 0, z], [x, 0.45, z], 0.25, 0.32, 10, hex('#3a5a8a'), MAT.STONE, 0, { cap: true });
-        mb.blob([x, 0.65, z], [0.35, 0.28, 0.35], { col: hex('#3f7a3a'), mat: MAT.LEAF, noise: 0.4, seed: i, lat: 5, lon: 8, aux: 0.3 });
-        for (let k = 0; k < 7; k++) mb.blob([x + Math.cos(k * 1.9) * 0.22, 0.8 + (k % 3) * 0.05, z + Math.sin(k * 1.9) * 0.22], [0.07, 0.06, 0.07], { col: i ? [1, 0.75, 0.2] : [1, 0.3, 0.45], mat: MAT.FLOWER, noise: 0, lat: 3, lon: 5 });
+      houses.forEach((hs) => {
+        const [x, z] = hs.p;
+        mb.with(M4.chain(M4.translate(x, H(x, z) - 0.1, z), M4.rotY(hs.ry)), () => villageHouse(mb, hs.w, hs.d, hs));
       });
-      // stone stools and a table
-      mb.tube([1.6, 0, 0.6], [1.6, 0.75, 0.6], 0.45, 0.35, 10, hex('#77736b'), MAT.STONE, 0, { cap: true });
-      for (const [dx, dz] of [[0.8, 0.2], [-0.7, 0.5], [0.2, -0.7]]) mb.tube([1.6 + dx, 0, 0.6 + dz], [1.6 + dx, 0.42, 0.6 + dz], 0.2, 0.17, 8, hex('#77736b'), MAT.STONE, 0, { cap: true });
+      // dry-stone walls bordering the lane
+      stoneWall(mb, [[2.3, 0, 8.5], [2.6, 0, 5.5], [2.2, 0, 3.2]].map(([x, , z]) => [x, H(x, z), z]), 0.6, 4);
+      stoneWall(mb, [[-2.8, 0, -1.0], [-3.4, 0, -4.0], [-3.0, 0, -7.0]].map(([x, , z]) => [x, H(x, z), z]), 0.6, 8);
+      // the great pine leaning over the lane, and smaller ones behind
+      mb.with(M4.chain(M4.translate(pinePos[0], H(...pinePos), pinePos[1]), M4.rotZ(-0.12)), () => brushPine(mb, 31, 1.35));
+      [[-9.5, -9, 1.1, 33], [12, -3, 1.0, 35], [-14, -2, 1.15, 37], [5.5, -14, 1.2, 39]]
+        .forEach(([x, z, s, sd]) => mb.with(M4.translate(x, H(x, z), z), () => brushPine(mb, sd, s, hex('#3f7f7a'))));
+      // stone lanterns with warm candlelight along the lane
+      laneLanterns.forEach((p) => mb.with(M4.translate(...p), () => stoneLantern(mb, [1.0, 0.6, 0.25], 0.75)));
+      // a well and stacked firewood by the first house
+      mb.with(M4.translate(3.4, H(3.4, -2.6), -2.6), () => well(mb));
+      for (let i = 0; i < 5; i++) mb.tube([6.6, H(6.6, 3.2) + 0.12 + i * 0.12, 2.6 + (i % 2) * 0.05], [6.6, H(6.6, 3.2) + 0.12 + i * 0.12, 3.8], 0.07, 0.07, 5, hex('#4a3524'), MAT.WOOD, 0, { cap: true });
+      // tall grass tufts in the foreground and around the walls
+      for (let i = 0; i < 130; i++) {
+        const x = r.range(-12, 12), z = r.range(-6, 10);
+        if (laneD(x, z) < 1.6) continue;
+        if (houses.some((hs) => Math.hypot(x - hs.p[0], z - hs.p[1]) < hs.w * 0.6)) continue;
+        mb.with(M4.translate(x, H(x, z), z), () => grassTuft(mb, 100 + i, r.range(0.6, 1.2)));
+      }
+      // rocks
+      for (let i = 0; i < 18; i++) {
+        const x = r.range(-12, 12), z = r.range(-10, 10);
+        if (laneD(x, z) < 1.8) continue;
+        mb.blob([x, H(x, z) - 0.05, z], [r.range(0.2, 0.5), r.range(0.14, 0.32), r.range(0.2, 0.45)], { col: V.mul(hex('#585c63'), 0.8), mat: MAT.STONE, seed: i, noise: 0.3, lat: 5, lon: 7 });
+      }
+      // a string of paper lanterns between the first house and the pine
+      const a = [3.0, H(3, 1.2) + 3.2, 1.2], b = [-2.3, H(-2.3, 1.6) + 3.6, 1.6];
+      let prev = a;
+      for (let i = 1; i <= 6; i++) {
+        const t = i / 6, p = V.add(V.lerp(a, b, t), [0, -Math.sin(t * Math.PI) * 0.7, 0]);
+        mb.tube(prev, p, 0.01, 0.01, 3, C.barkDark, MAT.WOOD); prev = p;
+        if (i < 6) mb.with(M4.translate(...V.add(p, [0, -0.35, 0])), () => paperLantern(mb, i % 2 ? [1.0, 0.35, 0.15] : [1.0, 0.7, 0.3], 0.55));
+      }
+      // the player, a person walking up the lane with a hand lantern
+      mb.with(M4.chain(M4.translate(...personPos), M4.rotY(Math.PI * 0.82), M4.scale(1.5, 1.5, 1.5)), () => person(mb, { step: 0.5 }));
       return mb.build();
     },
     lights(t) {
-      return [
-        ...lanterns.map((p, i) => ({ p: V.add(p, [0, -0.05, 0.1]), r: 6.5, c: V.mul([1.2, 0.36, 0.14], 1.0 + 0.1 * Math.sin(t * 6 + i * 2)) })),
-        { p: doorLight, r: 8, c: [1.2, 0.65, 0.3] },
-        { p: [-2.3, 1.6, -2.3], r: 3.5, c: [0.8, 0.45, 0.2] },
-        { p: [2.3, 1.6, -2.3], r: 3.5, c: [0.8, 0.45, 0.2] },
-        { p: [0.2, 1.1, 3.9], r: 3.5, c: V.mul([1.0, 0.8, 0.5], 1.0 + 0.06 * Math.sin(t * 9)) },
-        ...stringLan.filter((_, i) => i % 2 === 1).map((L, i) => ({ p: L.p, r: 3.5, c: V.mul(L.c, 0.9 + 0.1 * Math.sin(t * 5 + i)) })),
-      ];
+      const L = [];
+      laneLanterns.forEach((p, i) => L.push({ p: V.add(p, [0, 0.95, 0]), r: 4.5, c: V.mul([1.2, 0.55, 0.2], 1.0 + 0.12 * Math.sin(t * 8 + i * 2)) }));
+      L.push({ p: handLantern, r: 7.5, c: V.mul([1.5, 0.95, 0.5], 1.0 + 0.08 * Math.sin(t * 9) + 0.04 * Math.sin(t * 23)) });
+      houses.slice(0, 4).forEach((hs, i) => {
+        const [x, z] = hs.p, f = [Math.sin(hs.ry), 0, Math.cos(hs.ry)];
+        L.push({ p: [x + f[0] * (hs.d / 2 + 1.0), H(x, z) + 1.4, z + f[2] * (hs.d / 2 + 1.0)], r: 5.5, c: V.mul([1.1, 0.55, 0.22], 0.9 + 0.05 * Math.sin(t * 3 + i)) });
+      });
+      L.push({ p: [0.4, H(0.4, 1.4) + 2.6, 1.4], r: 4.0, c: [1.0, 0.45, 0.2] });
+      return L;
     },
     particles(t) {
       const out = [];
-      for (let i = 0; i < 30; i++) { // falling blossom petals
-        const life = (t * 0.12 + hash2(i, 2)) % 1;
-        const x = -4.6 + (hash2(i, 3) - 0.5) * 3 + Math.sin(t * 0.8 + i) * 0.4 + life * 2.0;
-        const z = 3.2 + (hash2(i, 4) - 0.5) * 3;
-        out.push({ p: [x, 3.6 * (1 - life), z], c: [1.0, 0.62, 0.72], s: 1, m: MAT.FLOWER });
-      }
-      for (let i = 0; i < 12; i++) { // fireflies
+      for (let i = 0; i < 46; i++) { // fireflies over the grass
         const ph = hash2(i, 5) * 40;
-        const k = 0.5 + 0.5 * Math.sin(t * 2.2 + ph);
-        out.push({ p: [Math.sin(t * 0.3 + ph) * 5, 0.6 + hash2(i, 6) * 2 + Math.sin(t + ph) * 0.2, 2 + Math.cos(t * 0.25 + ph) * 3], c: V.mul([0.9, 1.0, 0.4], 0.3 + k), s: 1, m: MAT.SPARK });
+        const k = Math.pow(0.5 + 0.5 * Math.sin(t * 2.4 + ph), 3);
+        const x = (hash2(i, 6) - 0.5) * 22 + Math.sin(t * 0.3 + ph) * 0.8;
+        const z = (hash2(i, 7) - 0.5) * 18 + Math.cos(t * 0.25 + ph) * 0.8;
+        out.push({ p: [x, H(x, z) + 0.4 + hash2(i, 8) * 1.4 + Math.sin(t + ph) * 0.15, z], c: V.mul([0.75, 1.0, 0.45], 0.15 + 1.1 * k), s: 1, m: MAT.SPARK });
       }
       return out;
     },
     labels: [],
   };
-}
-SCENES.yang = makeYang(true);
-SCENES.dusk = makeYang(false);
+})();
+
+// 阳间 by day: the same lane under a high spring sun, warm light and long cool shadows
+SCENES.yangday = (() => {
+  const night = SCENES.yang;
+  return Object.assign({}, night, {
+    title: '阳间 · 昼', subtitle: 'The Mortal World · the village lane by day',
+    env: Object.assign({}, night.env, {
+      moonDir: [-0.5, 0.7, 0.5], moonCol: [3.4, 3.0, 2.4], sky: [0.55, 0.7, 0.95], ground: [0.35, 0.32, 0.2],
+      rim: [0.5, 0.55, 0.6],
+      fog: { col: [0.72, 0.82, 0.92], base: -0.7, density: 0.8, amt: 0.15, distStart: 12, distEnd: 40, distAmt: 0.55 },
+      exposure: 1.5, sat: 1.5, glowBg: 0.45, glowLod: 2.5, bloomBg: 0.5, glow: 0.4, pureGain: 1.6, pureCut: 0.0, shadowK: 0.75, ao: 0.3, ground2: [0.03, 0.04, 0.05],
+      flowers: { a: [1.0, 0.55, 0.65], b: [1.0, 0.9, 0.4], density: 0.03 },
+    }),
+    lights: () => [],
+    particles: () => [],
+  });
+})();
 
 
 // ---------------------------------------------------------------- 天间
 SCENES.tian = (() => {
-  const cloudH = (x, z) => (fbm(x * 0.09 + 2, z * 0.09) - 0.5) * 2.2 + (fbm(x * 0.35, z * 0.35) - 0.5) * 0.5;
-  const steps = [];
-  for (let i = 0; i < 46; i++) steps.push([0.0 + Math.sin(i * 0.08) * 1.4, -0.4 + i * 0.22, 6 - i * 0.55]);
-  const lampPos = V.add(steps[15], [0.2, 0.9, 0]);
-  const pigPos = V.add(lampPos, [-3.3, 0.3, 2.0]);
+  // The heavenly city. A white marble stairway climbs to a great hall hung with silk; a tower of
+  // balconies rises out of frame on the left; the sea of clouds opens on the right. Hard sun from
+  // behind the hall throws long shadows and shafts of light down the steps.
+  const N = 64, run = 0.62, rise = 0.27, z0 = 12, W = 9;
+  const stepY = (i) => i * rise, stepZ = (i) => z0 - i * run;
+  const topY = stepY(N), topZ = stepZ(N);
+  const landing = (i) => i === 22 || i === 44;
+  const pigPos = [3.4, 6.2, 4.2];
   return {
-    title: '天间', subtitle: 'The Heavenly Realm · the sea of clouds',
-    camera: { target: [0.4, 5.3, -11], pitch: 0.14, yaw: 0.1, viewH: 13, fov: 0.62, dist: 24 },
-    shadowBox: { center: [0, 2, -10], half: 30 },
+    title: '天间', subtitle: 'The Heavenly Realm · the stair to the hall above the clouds',
+    camera: { target: [0.6, 10.5, -14], pitch: -0.14, yaw: -0.08, viewH: 13, fov: 0.95, dist: 25 },
+    shadowBox: { center: [0, 8, -14], half: 34 },
     env: {
-      moonDir: [-0.3, 0.3, -0.9], moonCol: [1.6, 1.05, 0.55], sky: [0.3, 0.26, 0.34], ground: [0.2, 0.13, 0.1],
-      rim: [0.9, 0.6, 0.35],
-      fog: { col: [0.85, 0.55, 0.36], base: -1.0, density: 0.6, amt: 0.4, distStart: 8, distEnd: 42, distAmt: 0.8 },
-      exposure: 1.3, water: null, dirt: [0.5, 0.45, 0.4],
+      // high clear sun from the right: white marble blazing, the hall's red pillars and the crowd's
+      // parasols cut out by long, crisp shadows. Shadows carry the picture here, the way glow does at night.
+      moonDir: [0.72, 0.5, 0.25], moonCol: [2.6, 2.2, 1.65], sky: [0.16, 0.2, 0.3], ground: [0.16, 0.13, 0.1],
+      rim: [0.7, 0.62, 0.45],
+      fog: { col: [1.0, 0.92, 0.8], base: -2.5, density: 0.5, amt: 0.3, distStart: 22, distEnd: 80, distAmt: 0.7 },
+      rays: { amt: 0.18, len: 40, col: [1.0, 0.88, 0.66] },
+      exposure: 1.05, water: null, dirt: [0.5, 0.45, 0.4],
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
-      wind: 0.4, bg: 0.6, fg: 1.25, glow: 0.8, vignette: 0.35, rampGamma: 1.0, rampScale: 0.75, voidBg: 0.7, cloudBg: 0.72, voidTop: [0.36, 0.3, 0.44], ao: 0.15,
+      strokes: true, pure: true, ink: true, wb: [1, 0.95, 0.88], ground2: [0.06, 0.055, 0.05], glowBg: 1.0, glowLod: 3, bloomBg: 0.6, glow: 0.5,
+      inkPaper: 0.7,
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: [[...pigPos, 3.0]] },
+      wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
+      voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
     },
     build() {
       const mb = new MeshBuilder();
-      mb.terrain(cloudH, -40, 40, -60, 14, 0.5, (x, z) => V.lerp([0.95, 0.78, 0.72], [1, 0.92, 0.85], fbm(x * 0.2, z * 0.2)), () => 0, () => MAT.CLOUD, () => 0);
-      // white stone stairway
-      steps.forEach((p, i) => {
-        mb.box(p, [2.2, 0.22, 0.6], V.mul(C.whiteStone, i % 2 ? 1 : 0.9), MAT.STONE);
-        if (i % 4 === 0) for (const sx of [-1, 1]) mb.box(V.add(p, [sx * 1.15, 0.35, 0]), [0.18, 0.5, 0.18], C.whiteStone, MAT.STONE);
-      });
-      // gate at the top of the stairs
-      const top = steps[steps.length - 1];
-      mb.with(M4.translate(top[0], top[1] + 0.1, top[2] - 1.2), () => gate(mb, 4.4, 4.8, hex('#b8402a')));
-      // floating islands with pavilions
-      [[-9, 3.5, -16, 1.0], [10, 5.5, -22, 1.2], [-15, 8, -34, 1.4]].forEach(([x, y, z, s], i) => {
-        mb.blob([x, y - 1.2 * s, z], [3.2 * s, 1.8 * s, 3.0 * s], { col: hex('#c9bfb2'), mat: MAT.STONE, noise: 0.5, seed: 50 + i, lat: 7, lon: 12 });
-        mb.blob([x, y - 0.25 * s, z], [3.0 * s, 0.35 * s, 2.8 * s], { col: hex('#7fae6a'), mat: MAT.MOSS, noise: 0.15, seed: 60 + i, lat: 4, lon: 12 });
+      const r = rng(21);
+      // sea of clouds all around and below
+      const cloudH = (x, z) => -3 + (fbm(x * 0.06 + 2, z * 0.06) - 0.5) * 4 + (fbm(x * 0.25, z * 0.25) - 0.5) * 0.8;
+      mb.terrain(cloudH, -90, 90, -120, 30, 1.0, (x, z) => V.lerp([0.98, 0.95, 0.9], [1, 0.98, 0.95], fbm(x * 0.1, z * 0.1)), () => 0, () => MAT.CLOUD, () => 0);
+      // the stairway: steps, side balustrades with posts, two landings
+      for (let i = 0; i < N; i++) {
+        const y = stepY(i), z = stepZ(i);
+        const deep = landing(i) ? run * 4 : run;
+        mb.box([0, y - 0.5, z - deep / 2 + run / 2], [W, 1.0 + rise, deep + 0.02], i % 2 ? TIAN.marble : TIAN.marbleShade, MAT.MARBLE);
+        if (i % 3 === 0) for (const sx of [-1, 1]) {
+          mb.box([sx * (W / 2 + 0.2), y + 0.55, z], [0.32, 1.1, 0.32], TIAN.marble, MAT.MARBLE);
+          mb.blob([sx * (W / 2 + 0.2), y + 1.2, z], [0.18, 0.2, 0.18], { col: TIAN.marble, mat: MAT.MARBLE, noise: 0, lat: 4, lon: 6 });
+        }
+      }
+      for (const sx of [-1, 1]) {
+        // rails and the solid stringer under them
+        for (let i = 0; i < N; i += 3) {
+          const a = [sx * (W / 2 + 0.2), stepY(i) + 0.95, stepZ(i)], b = [sx * (W / 2 + 0.2), stepY(Math.min(i + 3, N)) + 0.95, stepZ(Math.min(i + 3, N))];
+          mb.tube(a, b, 0.09, 0.09, 4, TIAN.marble, MAT.MARBLE);
+        }
+        mb.with(M4.chain(M4.translate(sx * (W / 2 + 0.6), topY / 2 - 1.5, (z0 + topZ) / 2), M4.rotX(Math.atan2(rise, run))), () =>
+          mb.box([0, 0, 0], [0.9, 3.0, Math.hypot(topY, z0 - topZ) + 2], TIAN.marbleShade, MAT.MARBLE));
+      }
+      // the great hall on the upper terrace
+      mb.box([0, topY - 0.6, topZ - 9], [40, 1.2, 20], TIAN.marble, MAT.MARBLE);
+      mb.with(M4.translate(0, topY, topZ - 9), () => palaceHall(mb, { w: 26, d: 11, colH: 9, bays: 7, seed: 3 }));
+      // lanterns under the hall eaves and along the stair, so the heaven glows from within
+      for (let k = -3; k <= 3; k++) {
+        const lp = [k * 3.6, topY + 7.4, topZ - 2.6];
+        mb.tube(V.add(lp, [0, 0.9, 0]), V.add(lp, [0, 0.45, 0]), 0.03, 0.03, 4, [0.3, 0.2, 0.1], MAT.WOOD);
+        mb.blob(lp, [0.42, 0.55, 0.42], { col: [1.0, 0.55, 0.25], mat: MAT.PAPER, aux: 1.4, noise: 0, lat: 6, lon: 10 });
+      }
+      for (let i = 6; i < N; i += 9) for (const sx of [-1, 1])
+        mb.blob([sx * (W / 2 + 0.2), stepY(i) + 1.75, stepZ(i)], [0.22, 0.3, 0.22], { col: [1.0, 0.62, 0.3], mat: MAT.PAPER, aux: 1.2, noise: 0, lat: 5, lon: 8 });
+      // tower rising out of frame on the left
+      // a lesser hall on the right, at the cloud edge, and the cliff it stands on
+      mb.blob([17, 1, -22], [9, 7, 8], { col: hex('#cfc6b4'), mat: MAT.STONE, noise: 0.35, seed: 5, lat: 7, lon: 10 });
+      mb.with(M4.chain(M4.translate(16, 7.6, -22), M4.rotY(-0.55)), () => palaceHall(mb, { w: 12, d: 7, colH: 5.5, bays: 4, seed: 8, openBays: 0.5 }));
+      // floating islands with pavilions far out over the clouds
+      [[38, 9, -48, 1.6], [58, 15, -70, 2.2], [26, 18, -78, 1.8]].forEach(([x, y, z, s], i) => {
+        mb.blob([x, y - 1.4 * s, z], [3.2 * s, 2.0 * s, 3.0 * s], { col: hex('#cbbfae'), mat: MAT.STONE, noise: 0.5, seed: 50 + i, lat: 6, lon: 10 });
         mb.with(M4.chain(M4.translate(x, y, z), M4.scale(s, s, s)), () => pavilion(mb));
       });
-      // the player, as the flying pig, riding its cloud beside the stairs
-      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(1.0), M4.scale(1.5, 1.5, 1.5)), () => flyingPig(mb));
+      // pines by the stair, to throw dappled shade across the steps
+      [[-W / 2 - 2.0, 24, 1.2, 61], [W / 2 + 2.6, 36, 1.2, 63], [-W / 2 - 2.4, 46, 1.1, 65]].forEach(([x, i, s, sd]) =>
+        mb.with(M4.translate(x, stepY(i) - 0.4, stepZ(i)), () => brushPine(mb, sd, s, hex('#5d7a5c'))));
+      // the crowd of the heavenly court on the steps
+      for (let k = 0; k < 64; k++) {
+        const i = 3 + Math.floor(Math.pow(r(), 1.3) * (N - 12));
+        const x = r.range(-W / 2 + 0.6, W / 2 - 0.6) * (r() < 0.3 ? 0.4 : 1);
+        mb.with(M4.chain(M4.translate(x, stepY(i), stepZ(i) - run * 0.3), M4.rotY(r.range(-0.5, 0.5) + (r() < 0.6 ? Math.PI : 0)), M4.scale(1.05, 1.05, 1.05)), () => robedFigure(mb, 300 + k, { parasol: r() < 0.4 }));
+      }
+      // the player: the flying pig, gliding up beside the stairs
+      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.55), M4.rotX(0.15), M4.rotZ(0.06), M4.scale(1.3, 1.3, 1.3)), () => flyingPig(mb, { elegant: true }));
       return mb.build();
     },
     lights(t) {
-      return [{ p: V.add(pigPos, [1.2, 2.2, 2.4]), r: 7, c: [0.9, 0.72, 0.66] }];
+      const L = [{ p: V.add(pigPos, [-2.6, 1.6, 2.4]), r: 6, c: [0.5, 0.4, 0.32] }];
+      for (let k = -3; k <= 3; k += 2) L.push({ p: [k * 3.6, topY + 6.6, topZ - 1.6], r: 12, c: V.mul([1.0, 0.62, 0.3], 1.3 + 0.08 * Math.sin(t * 3 + k)) });
+      for (let i = 6; i < N; i += 18) for (const sx of [-1, 1]) L.push({ p: [sx * (W / 2 + 0.2), stepY(i) + 1.75, stepZ(i)], r: 5, c: [1.0, 0.6, 0.3] });
+      return L.slice(0, 12);
     },
     particles(t) {
       const out = [];
-      for (let i = 0; i < 60; i++) { // golden motes drifting upward
-        const life = (t * 0.05 + hash2(i, 1)) % 1;
-        const x = (hash2(i, 2) - 0.5) * 30, z = -hash2(i, 3) * 30;
-        out.push({ p: [x + Math.sin(t * 0.5 + i) * 0.5, 0.5 + life * 10, z], c: V.mul([1, 0.85, 0.5], 1.2 * Math.sin(life * Math.PI)), s: 1, m: MAT.SPARK });
+      for (let i = 0; i < 90; i++) { // dust and petals glinting in the light shafts
+        const life = (t * 0.04 + hash2(i, 1)) % 1;
+        const x = (hash2(i, 2) - 0.5) * 22, z = 8 - hash2(i, 3) * 40;
+        out.push({ p: [x + Math.sin(t * 0.5 + i) * 0.6, 1 + (12 - z * 0.35) * (0.2 + life), z], c: V.mul([1, 0.92, 0.75], 1.3 * Math.sin(life * Math.PI)), s: 1, m: MAT.SPARK });
       }
       return out;
     },
@@ -395,16 +479,19 @@ SCENES.person = turnaround({
 
 SCENES.pig = turnaround({
   title: '天间 · 天蓬', subtitle: 'The Flying Pig · your form in the heavenly realm',
-  xs: [-4.1, -1.45, 1.45, 4.1], viewH: 6.4, targetY: 1.2, y: 0.4,
+  xs: [-3.6, -1.25, 1.25, 3.6], viewH: 5.2, targetY: 1.15, y: 0.3,
   build: (mb) => flyingPig(mb),
   env: {
-    moonDir: [-0.4, 0.5, 0.75], moonCol: [1.25, 1.05, 0.95], sky: [0.35, 0.3, 0.38], ground: [0.22, 0.15, 0.12],
-    rim: [0.8, 0.55, 0.35],
-    fog: { col: [0.85, 0.6, 0.45], base: -1, density: 0.6, amt: 0.2, distStart: 2, distEnd: 9, distAmt: 0.9 },
-    exposure: 1.2, water: null, dirt: [0.5, 0.45, 0.4], flowers: { a: [1, 1, 1], b: [1, 1, 1], density: 0 },
-    wind: 0.4, bg: 0.6, fg: 1.25, glow: 0.7, vignette: 0.3, rampGamma: 1.0, rampScale: 0.75, voidBg: 0.7, cloudBg: 0.72, voidTop: [0.4, 0.34, 0.48], ao: 0.12,
+    // the same blue hour as 天间: cool moonlight from the right, a warm lantern glow from the front
+    moonDir: [0.7, 0.55, 0.35], moonCol: [0.9, 1.0, 1.3], sky: [0.06, 0.07, 0.14], ground: [0.04, 0.04, 0.06],
+    rim: [0.45, 0.55, 0.9],
+    fog: { col: [0.2, 0.25, 0.45], base: -1, density: 0.6, amt: 0.2, distStart: 2, distEnd: 12, distAmt: 0.8 },
+    exposure: 1.4, water: null, dirt: [0.5, 0.45, 0.4], flowers: { a: [1, 1, 1], b: [1, 1, 1], density: 0 },
+    wind: 0.4, fg: 1.3, glow: 1.0, vignette: 0.4, rampGamma: 0.8, rampScale: 0.95, sat: 1.4, ao: 0.25,
+    voidTop: [0.03, 0.05, 0.14], pure: true, ground2: [0.008, 0.012, 0.03], glowBg: 0.32, glowLod: 2.5, bloomBg: 0.85, pureGain: 1.6, pureCut: 0.03,
+    fine: { mats: ['SKIN', 'EYE', 'SPARK', 'CLOUD'] },
   },
-  lights: () => [],
+  lights: () => [-3.6, -1.25, 1.25, 3.6].map((x) => ({ p: [x - 0.6, 2.2, 2.2], r: 4.5, c: [1.4, 1.0, 0.75] })),
   ground: (mb) => mb.terrain((x, z) => (fbm(x * 0.3 + 2, z * 0.3) - 0.5) * 0.6 - 1.5, -10, 10, -8, 3, 0.3,
-    () => [1, 0.92, 0.86], () => 0, () => MAT.CLOUD, () => 0),
+    () => [0.85, 0.88, 0.98], () => 0, () => MAT.CLOUD, () => 0),
 });

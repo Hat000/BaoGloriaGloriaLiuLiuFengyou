@@ -23,6 +23,9 @@
   #head { top: calc(20px + env(safe-area-inset-top, 0px)); left: max(20px, env(safe-area-inset-left, 0px)); text-shadow: 0 0 18px rgba(0,0,0,.9); }
   #title { font: 700 clamp(30px, 5vw, 54px)/1 var(--serif); letter-spacing: .08em; color: var(--bone); }
   #subtitle { margin-top: 8px; font: 400 12px/1.4 var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--mist); }
+  body.paper #head { text-shadow: 0 0 18px rgba(245,238,224,.95); }
+  body.paper #title { color: #3a2a22; } body.paper #subtitle { color: #7a6656; }
+  body.paper .label { color: #3a2a22; text-shadow: 0 0 10px #f3ede2, 0 0 4px #f3ede2; } body.paper .label i { color: #7a6656; }
   #labels { inset: 0; }
   .label { position: absolute; left: 0; top: 0; font: 400 11px/1.5 var(--mono); text-align: center; white-space: nowrap; color: var(--bone); text-shadow: 0 0 10px #000, 0 0 4px #000; }
   .label b { display: block; font-weight: 600; letter-spacing: .06em; }
@@ -37,6 +40,20 @@
   #nav a:focus-visible { outline: 1px solid var(--soul); outline-offset: 2px; }
   #error { position: fixed; inset: 0; display: grid; place-items: center; font: 14px var(--mono); color: var(--lily); padding: 0 16px; }
   body[data-still] #nav { display: none; }
+  #tune { position: fixed; top: calc(16px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); width: 236px; max-width: calc(100vw - 32px);
+    background: rgba(5,8,10,.78); border: 1px solid rgba(127,148,150,.35); color: var(--bone); font: 400 11px/1.4 var(--mono); padding: 10px 12px; backdrop-filter: blur(6px); }
+  #tune summary { cursor: pointer; letter-spacing: .14em; text-transform: uppercase; color: var(--mist); list-style: none; }
+  #tune summary::-webkit-details-marker { display: none; }
+  #tune[open] summary { margin-bottom: 8px; color: var(--soul); }
+  #tune label { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 8px 0; }
+  #tune label span:last-of-type { color: var(--soul); font-variant-numeric: tabular-nums; }
+  #tune input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #9ef3ff; }
+  #tune .row { display: flex; gap: 6px; margin-top: 10px; }
+  #tune button { flex: 1; font: inherit; color: var(--bone); background: transparent; border: 1px solid rgba(127,148,150,.5); padding: 4px 6px; cursor: pointer; }
+  #tune button:hover { border-color: var(--soul); color: var(--soul); }
+  #tune output { display: block; margin-top: 8px; color: var(--mist); font-size: 10px; word-break: break-all; user-select: all; }
+  body.paper #tune { background: rgba(245,238,224,.85); color: #3a2a22; }
+  body[data-still] #tune { display: none; }
 </style>
 </head>
 <body>
@@ -44,6 +61,7 @@
 <div class="hud" id="head"><div id="title"></div><div id="subtitle"></div></div>
 <div class="hud" id="labels"></div>
 <nav id="nav"></nav>
+<details id="tune"><summary>Tune glow and shadow</summary><div id="tuneBody"></div></details>
 <div id="error" hidden></div>
 <script>if (location.search.includes('still')) document.body.dataset.still = '1';</script>
 <!--SCRIPTS-START-->
