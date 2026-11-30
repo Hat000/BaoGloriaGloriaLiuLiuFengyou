@@ -375,7 +375,7 @@ SCENES.tian = (() => {
       fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: [[...pigPos, 3.0]] },
       wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
       voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
-      v2: { contrast: 0.3, deep: 0.7, pack: 1.25, autoFine: 0.06, minTone: 0.14, darkGlow: 0.7, glowLod: 2.5, crisp: 0, key: 1, ground: [0.93, 0.9, 0.84], groundAmt: 0.18, soft: 1, groundSat: 1.8, ink: 1.0, paper: 0.8, edge: 0.6, shadow: 1, density: 1.6,
+      v2: { voidFill: 0.05, contrast: 0.12, deep: 0.15, pack: 1.25, autoFine: 0.06, minTone: 0.2, darkGlow: 0.7, glowLod: 2.5, crisp: 0, key: 2, ground: [0.46, 0.53, 0.64], glyphGain: 1.5, groundAmt: 0.15, soft: 1, groundSat: 1.8, ink: 1.2, paper: 0.8, edge: 0.6, shadow: 1, density: 1.0,
         contrast: 0.25, autoFine: 0.1, bigMats: ['VOID', 'CLOUD'], bigThr: 0.06, jitter: 0.3, halo: 0.3, sunBloom: 0.3, sharpen: 1.8, palette: 1.0 },
     },
     build() {

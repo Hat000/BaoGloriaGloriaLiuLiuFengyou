@@ -109,7 +109,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
     R.loadScene(sc);
     titleEl.textContent = sc.title;
     subEl.textContent = sc.subtitle;
-    document.body.classList.toggle('paper', !!(sc.env && sc.env.ink && sc.env.pure));
+    document.body.classList.toggle('paper', !!(sc.env && sc.env.ink && sc.env.pure) && !(sc.env.v2 && sc.env.v2.key === 2 && !R.legacy));
     nav.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.k === key));
     buildTune(key);
     labelsEl.innerHTML = (sc.labels || []).map((l) => `<div class="label"><b>${l.text}</b>${l.sub ? `<i>${l.sub}</i>` : ''}</div>`).join('');

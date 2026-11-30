@@ -177,19 +177,23 @@ void main(){
   }
   cL = wL > 0.01 ? cL / wL : avg; cD = wD > 0.01 ? cD / wD : avg;
   float la = clamp(lum3(sat(avg, uSat)), 0., 1.);
+  // key 0: bright glyphs on a dark ground. key 1: ink on paper. key 2: a toned ground, where
+  // surfaces brighter than the ground get light glyphs and darker ones get ink, so nothing is left bare
+  float gref = lum3(uGround);
+  bool dk = uKey < 0.5 || (uKey > 1.5 && la > gref);
 
   // ---- ink wanted at each of 16 spots, then pooled into the 2x3 shape
   float T[6]; for (int z = 0; z < 6; z++) T[z] = 0.;
   float shd = (lit || m == M_VOID) ? 0. : (1. - sun) * uShadowK;
   float tone;
-  if (uKey < 0.5) tone = pow(la, uGamma) * uScale * (1. - 0.55 * shd);
-  else tone = min(1., uScale * pow(smoothstep(uPaperHi, 0.08, la), uGamma) + 0.45 * shd * smoothstep(1.0, 0.5, la));
+  if (dk) tone = pow(uKey > 1.5 ? smoothstep(gref - 0.12, 0.92, la) : la, uGamma) * uScale * (1. - 0.55 * shd);
+  else tone = min(1., uScale * pow(smoothstep(uKey > 1.5 ? gref + 0.12 : uPaperHi, 0.08, la), uGamma) + 0.45 * shd * smoothstep(1.0, 0.5, la));
   if (m == M_VOID) tone *= uVoidK;
   // every surface is drawn: even the palest or dimmest one keeps a light mark
   else tone = max(tone, uMinTone);
   for (int k = 0; k < 16; k++) {
     float t;
-    if (uKey < 0.5) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - uAOK * te[k]; }
+    if (dk) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - uAOK * te[k]; }
     else { t = mix(tone, (1. - sk[k]) * max(tone, uMark), two); t = max(t, uEdgeK * te[k]); }
     int col = (k & 3) >> 1, row = 3 - (k >> 2);       // row 0 = top of the cell
     // 4 sample rows -> 3 shape rows: the middle rows count for both neighbours
@@ -204,7 +208,7 @@ void main(){
   for (int z = 0; z < 6; z++) T[z] = clamp(tmax * pow(T[z] / max(tmax, 1e-4), uEnh) + (h - 0.5) * 0.07, 0., 1.);
 
   // the mark takes the colour of its own group, the ground the colour of the other
-  vec3 markC = uKey < 0.5 ? cL : cD, restC = uKey < 0.5 ? cD : cL;
+  vec3 markC = dk ? cL : cD, restC = dk ? cD : cL;
   vec3 col = mix(mix(avg, front, 0.6), markC, two);
   vec3 bgc = mix(avg, restC, two);
   bool bloomM = (m == M_FLOWER || m == M_LILY);
@@ -231,14 +235,14 @@ void main(){
   if (m == M_WATER) {
     float w = sin(wc.x * 0.55 + uTime * 1.2 + sin(wc.y * 1.1 + uTime * 0.7) * 1.5);
     for (int z = 0; z < 6; z++) T[z] = clamp(T[z] + 0.12 + w * 0.12, 0., 1.);
-    if (lumc > 0.42 && uKey < 0.5) { g = ch(int[3](42, 43, 39)[int(h * 2.99)]); fixedPick = true; }
+    if (lumc > 0.42 && dk) { g = ch(int[3](42, 43, 39)[int(h * 2.99)]); fixedPick = true; }
   }
   if (!fixedPick) {
     float best = 1e9;
     float shapeK = smoothstep(0.03, 0.14, tmax - tavg);
     float tflat = clamp(tavg + (h - 0.5) * uDither, 0., 1.);
-    float cut = uKey < 0.5 ? uCut * (0.5 + h2) : uCut;
-    bool empty = (uKey < 0.5) ? (!lit && lumc < cut) : (tmax < cut);
+    float cut = dk ? uCut * (0.5 + h2) : uCut;
+    bool empty = (dk) ? (!lit && lumc < cut) : (tmax < cut);
     if (!empty) for (int i = 1; i < uNGlyph; i++) {
       vec4 a = texelFetch(uGD, ivec2(i, 0), 0), c2 = texelFetch(uGD, ivec2(i, 1), 0);
       float pal = texelFetch(uGD, ivec2(i, 2 + row), 0).r;
@@ -252,13 +256,13 @@ void main(){
       if (e < best) { best = e; g = i; }
     }
   }
-  if (m == M_EYE) g = uKey > 0.5 ? ch(64) : 0;
+  if (m == M_EYE) g = !dk ? ch(64) : 0;
   // open sky and mist stay mostly empty: a few faint marks, never a wall of text
   if (m == M_VOID && h2 > uVoidFill) g = 0;
 
   // ---- colours: the ground has the light, the glyph has the colour, a clear step away from the ground
   vec3 fg, bg;
-  if (uKey < 0.5) {
+  if (dk) {
     // things that give off light warm their own ground, like a glow sitting right behind them
     if (lit && !bloomM) bgc = mix(bgc, col, 0.6);
     bg = mix(uGround, sat(bgc, uGSat) * uGGain, min(1., uGAmt * (lit && !bloomM ? 1.5 : (bloomM ? 0.7 : 1.))));
@@ -360,7 +364,7 @@ void main(){
   vec3 glow = smoothLod(uE, suv, 3.).rgb * 0.18 + smoothLod(uE, suv, 4.5).rgb * 0.22 + smoothLod(uE, suv, 6.).rgb * 0.3;
   glow = sat(glow, max(uSat, 1.));
   vec3 outc;
-  if (uKey < 0.5) {
+  if (uKey < 0.5 || uKey > 1.5) {
     // each glyph is a small light: a tight halo of its own colour sits behind it
     if (uShow < 1.5) bg += hcol * halo * uHalo * (0.6 + 0.8 * litK);
     if (uShow > 0.5 && uShow < 1.5) a = 0.;

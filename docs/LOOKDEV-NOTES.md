@@ -128,8 +128,10 @@ How the balance is checked: `SHOW=2` renders strokes only on the flat ground, `S
 
 Stills are in the project files under `ascii-lookbook/round10/`: `<scene>.png`, `<scene>_before_after.png` (round 9 against now) and `<scene>_strokes_glow.png`.
 
+**天间 on a toned ground (`key: 2`).** Ink on pale paper left bright marble as bare paper with a few dots, and Fengyou rejected that: the background colour must not convey the scene. 天间 now sits on a mid sky-blue ground. Surfaces brighter than the ground are drawn with dense light glyphs (marble, stairs, parasols, cloud), darker ones with ink (lattice, roofs, pine). Stills: `ascii-lookbook/round10/tian_toned*.png`.
+
 Open after round 10:
-- 天间 is fully drawn by glyphs but still the palest view. The reds and the marble shadows could take more weight.
+- 天间: the hall and the pine are low in contrast against the blue ground, and the palette is now blue and white instead of pale paper. Awaiting Fengyou's verdict.
 - Not yet checked in motion with a moving camera, or for frame rate on a real GPU.
 
 ## Where things are
