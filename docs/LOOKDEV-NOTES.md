@@ -82,9 +82,38 @@ All of these are opt-in per scene, in `src/scenes.js`.
    - A single day/night slider that drives glow and glyph brightness together.
 5. **Grey-box prototype** once the look is settled: move the lamp through 阴间 with a following camera, and check for grid jitter in motion.
 
+## Round 9: the new renderer (`src/v2.js`)
+
+Opt-in per scene with `env.v2 = { ... }`. The old path is untouched, so `阴间` (`#yin`) is still pixel-for-pixel the original. `?legacy=1` (or the New / Before switch in the tune panel) shows any scene through the old path. `LEGACY=1` does the same for `tools/shoot.mjs`, and `V2=key:value,key:value` overrides look values for quick tests.
+
+**The rule: the ground carries the light, the glyph carries colour and detail.** It combines Fengyou's three strategies like this.
+
+1. **Glow behind the glyphs is a per-cell ground, not a blurred picture.**
+   - Each cell gets its own ground colour, as in text-mode art and in round-1 阴间. It is crisp where the cell holds an edge and melts into a smooth ground where the cell is flat (`soft`).
+   - `groundAmt` sets how much of the scene's light sits in the ground. Night scenes use about 0.5 on black, 天间 uses 0.7 on warm paper.
+   - Bloom is sampled with a tent filter so it has no blocks, things that emit light warm their own ground, and each glyph has a small halo (`halo`).
+2. **High-frequency detail comes from three things.**
+   - **Shape-matched glyphs.** The G-buffer is 4x4 texels per cell. Each cell splits its 16 samples into a light and a dark group, and takes the glyph whose 2x3 ink shape matches where the marked group sits. An edge through a cell becomes `_ | / \ ' ,` in the right place. Even cells fall back to the material's density ramp. Palettes per material are in `V2_PAL`.
+   - **Three glyph sizes.** Half-size where detail is high (`autoFine`, plus the old `fine` zones), double-size where nothing happens (`bigMats`, `bigThr`), base size elsewhere.
+   - **Off-grid glyphs.** Grass, leaves, cloud and flowers drift off the grid and lean with the wind (`jitter`). Particles (fireflies, soul motes, petals) are free glyphs anchored in the world with their own halo, so they move smoothly instead of snapping between cells.
+3. **Glyph colour and brightness.**
+   - Dark scenes (`key: 0`): the glyph is the bright group's colour, always a clear step above its ground (`glyphGain`, `contrast`). Hue is kept, never clipped to white.
+   - Light scenes (`key: 1`): the glyph is ink, the dark group's colour deepened and saturated, a clear step below its ground (`ink`, `contrast`). Depth edges are inked as contour lines (`edge`).
+   - Daylight (`shadow`): cells in cast shadow thin out and cool down in dark scenes, and take more ink in light scenes.
+
+State per view: 天间, 阳间 night and day, the person sheet and the pig sheet now use v2. 阴间 keeps the original, with a v2 version beside it as `#yin2` for comparison. The lamp and cast sheets are still on the old path.
+
+Stills and before/after pairs are in the project files under `ascii-lookbook/round9/`.
+
+Open after round 9:
+- Fengyou's verdict on 阴间 old against new (`#yin` against `#yin2`), and on how much light should sit in the ground in 天间.
+- In 阴间 v2 the spider lilies are finer and paler than the bold red glyphs of the original.
+- The sky marks on the pig sheet are a little busy.
+- Not yet checked in motion with a moving camera. Free glyphs and wind lean are animated, but the grid itself still snaps.
+
 ## Where things are
 
-- **Branch:** `claude/project-thread-e8nm8u`.
+- **Branch:** `claude/project-thread-u3jvg2` (round 9), built on `claude/project-thread-e8nm8u`.
   - PR #1 is merged.
   - PR #2 holds the round-4 rebuild and everything after it.
 - **Renders:**

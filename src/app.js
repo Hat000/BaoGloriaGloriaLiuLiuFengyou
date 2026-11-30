@@ -2,7 +2,7 @@
 // Viewer: picks a scene, runs the renderer, places labels.
 // URL: #yin, #lamp, #cast ...   ?still=1&t=4 renders one frame at time t (for screenshots).
 
-const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'];
+const ORDER = ['yin', 'yin2', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'];
 
 (async function main() {
   const params = new URLSearchParams(location.search);
@@ -31,6 +31,10 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
   }
 
   R.raw = params.has('raw');
+  R.legacy = params.has('legacy');
+  // ?v2=key:value,key:value overrides v2 look values for quick comparisons
+  const v2over = (params.get('v2') || '').split(',').filter(Boolean).map((kv) => kv.split(':'));
+  const applyOver = () => { if (v2over.length) for (const k in SCENES) if (SCENES[k].env.v2) v2over.forEach(([a, b]) => { SCENES[k].env.v2[a] = parseFloat(b); }); };
   const available = ORDER.filter((k) => SCENES[k]);
   nav.innerHTML = available.map((k) => `<a href="#${k}" data-k="${k}"><span class="cjk">${SCENES[k].title}</span><span>${SCENES[k].subtitle}</span></a>`).join('');
 
@@ -44,23 +48,44 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
     ['shadowK', 'Shadow depth', 0, 1, 0.01, 0],
     ['pureGain', 'Glyph brightness', 0.6, 3, 0.01, 1.7],
   ];
+  // the new renderer's own dials (they live in env.v2)
+  const TUNE2 = [
+    ['groundAmt', 'Light in the ground', 0, 1, 0.01, 0.5],
+    ['soft', 'Ground softness', 0, 1, 0.01, 1],
+    ['glyphGain', 'Glyph brightness (dark scenes)', 0.6, 3, 0.01, 1.7],
+    ['ink', 'Ink depth (light scenes)', 0.15, 1, 0.01, 0.6],
+    ['contrast', 'Glyph step from ground', 0, 0.4, 0.005, 0.1],
+    ['autoFine', 'Small glyphs where detail exceeds', 0.02, 0.5, 0.005, 0],
+    ['sharpen', 'Edge sharpness', 1, 4, 0.05, 1.8],
+    ['halo', 'Halo around glyphs', 0, 1, 0.01, 0.25],
+    ['jitter', 'Off-grid drift', 0, 0.6, 0.01, 0],
+    ['shadow', 'Shadow depth', 0, 1, 0.01, 0],
+    ['bloomBg', 'Bloom between glyphs', 0, 1, 0.01, 0.6],
+  ];
   const baseEnv = {};
   const tuneBody = document.getElementById('tuneBody');
   function buildTune(key) {
-    const e = SCENES[key].env;
-    if (!baseEnv[key]) baseEnv[key] = Object.fromEntries(TUNE.map(([k, , , , , d]) => [k, e[k] ?? d]));
+    const sc = SCENES[key], isV2 = !!sc.env.v2;
+    const useV2 = isV2 && !R.legacy;
+    const e = useV2 ? sc.env.v2 : sc.env, LIST = useV2 ? TUNE2 : TUNE, bk = key + (useV2 ? ':v2' : '');
+    if (!baseEnv[bk]) baseEnv[bk] = Object.fromEntries(LIST.map(([k, , , , , d]) => [k, e[k] ?? d]));
     const fmt = (v) => (+v).toFixed(v < 10 ? 2 : 1);
-    tuneBody.innerHTML = TUNE.map(([k, name, lo, hi, st, d]) =>
+    tuneBody.innerHTML = (isV2 ? `<div class="row seg"><button type="button" id="tNew" class="${useV2 ? 'on' : ''}">New</button><button type="button" id="tOld" class="${useV2 ? '' : 'on'}">Before</button></div>` : '') +
+      LIST.map(([k, name, lo, hi, st, d]) =>
       `<label><span>${name}</span><span id="v_${k}">${fmt(e[k] ?? d)}</span><input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${st}" value="${e[k] ?? d}"></label>`).join('') +
       '<div class="row"><button type="button" id="tReset">Reset</button><button type="button" id="tCopy">Copy values</button></div><output id="tOut"></output>';
     const out = document.getElementById('tOut');
-    const show = () => { out.textContent = key + ': ' + TUNE.map(([k, , , , , d]) => `${k} ${fmt(e[k] ?? d)}`).join(', '); };
+    const show = () => { out.textContent = key + ': ' + LIST.map(([k, , , , , d]) => `${k} ${fmt(e[k] ?? d)}`).join(', '); };
     tuneBody.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
       e[inp.dataset.k] = parseFloat(inp.value);
       document.getElementById('v_' + inp.dataset.k).textContent = fmt(inp.value);
       show();
     }));
-    document.getElementById('tReset').onclick = () => { Object.assign(e, baseEnv[key]); buildTune(key); };
+    if (isV2) {
+      document.getElementById('tNew').onclick = () => { R.legacy = false; buildTune(key); };
+      document.getElementById('tOld').onclick = () => { R.legacy = true; buildTune(key); };
+    }
+    document.getElementById('tReset').onclick = () => { Object.assign(e, baseEnv[bk]); buildTune(key); };
     document.getElementById('tCopy').onclick = () => {
       show();
       const txt = out.textContent;
@@ -70,6 +95,7 @@ const ORDER = ['yin', 'lamp', 'cast', 'yang', 'yangday', 'person', 'tian', 'pig'
     show();
   }
 
+  applyOver();
   let current = null;
   function load(key) {
     if (!SCENES[key]) key = available[0];

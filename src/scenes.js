@@ -123,6 +123,15 @@ function stageGround(mb, w = 10, d = 7) {
     (x, z) => V.lerp([0.04, 0.07, 0.06], [0.07, 0.08, 0.06], fbm(x, z)), (x, z) => smoothstep(2.2, 1.2, Math.abs(z + 0.1)), null, () => 0);
 }
 
+// 阴间 through the new renderer, kept beside the original for comparison
+SCENES.yin2 = Object.assign({}, SCENES.yin, {
+  title: '阴间 · 新', subtitle: 'The River of Forgetting · new renderer',
+  env: Object.assign({}, SCENES.yin.env, {
+    v2: { key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.5, soft: 0.5, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
+      autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
+  }),
+});
+
 SCENES.lamp = (() => {
   const views = [0, -Math.PI * 0.25, -Math.PI * 0.5, Math.PI];
   const xs = [-1.95, -0.65, 0.65, 1.95];
@@ -236,6 +245,8 @@ SCENES.yang = (() => {
       exposure: 1.7, water: null, dirt: [0.13, 0.12, 0.11],
       flowers: { a: [0.85, 0.9, 1.0], b: [1.0, 0.85, 0.5], density: 0.012 },
       wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
+      v2: { key: 0, ground: [0.006, 0.009, 0.014], groundAmt: 0.5, soft: 0.6, glyphGain: 1.9, cut: 0.06, contrast: 0.08, ao: 0.45,
+        autoFine: 0.14, bigMats: ['VOID'], bigThr: 0.05, jitter: 0.35, halo: 0.3, bloomBg: 0.7, split: 0.06 },
       pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(personPos, [0, 1.4, 0]), 2.0], [...handLantern, 0.9]] },
     },
     build() {
@@ -332,6 +343,8 @@ SCENES.yangday = (() => {
       fog: { col: [0.72, 0.82, 0.92], base: -0.7, density: 0.8, amt: 0.15, distStart: 12, distEnd: 40, distAmt: 0.55 },
       exposure: 1.5, sat: 1.5, glowBg: 0.45, glowLod: 2.5, bloomBg: 0.5, glow: 0.4, pureGain: 1.6, pureCut: 0.0, shadowK: 0.75, ao: 0.3, ground2: [0.03, 0.04, 0.05],
       flowers: { a: [1.0, 0.55, 0.65], b: [1.0, 0.9, 0.4], density: 0.03 },
+      v2: { key: 0, ground: [0.02, 0.03, 0.04], groundAmt: 0.62, soft: 0.3, glyphGain: 1.5, cut: 0.0, contrast: 0.1, ao: 0.3, shadow: 0.7,
+        autoFine: 0.14, bigMats: ['VOID'], bigThr: 0.05, jitter: 0.35, halo: 0.15, bloomBg: 0.5, split: 0.06 },
     }),
     lights: () => [],
     particles: () => [],
@@ -367,6 +380,8 @@ SCENES.tian = (() => {
       fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: [[...pigPos, 3.0]] },
       wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
       voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
+      v2: { key: 1, ground: [0.93, 0.9, 0.84], groundAmt: 0.7, soft: 0.2, groundSat: 1.25, ink: 0.5, paper: 0.8, edge: 0.6, shadow: 0.6, density: 1.3,
+        contrast: 0.25, autoFine: 0.1, bigMats: ['VOID', 'CLOUD'], bigThr: 0.06, jitter: 0.3, halo: 0.3, sunBloom: 0.3, sharpen: 1.8, palette: 1.0 },
     },
     build() {
       const mb = new MeshBuilder();
@@ -471,7 +486,9 @@ SCENES.person = turnaround({
   build: (mb) => person(mb),
   env: stageEnv({ sat: 1.6, redKeep: 0, moonCol: [0.25, 0.32, 0.5], rim: [0.3, 0.35, 0.6],
     fog: { col: [0.05, 0.035, 0.04], base: -0.2, density: 1.6, amt: 0.3, distStart: 1.5, distEnd: 9, distAmt: 0.9 },
-    dirt: [0.12, 0.09, 0.07], flowers: { a: [1, 0.4, 0.5], b: [1, 0.8, 0.3], density: 0.05 } }),
+    dirt: [0.12, 0.09, 0.07], flowers: { a: [1, 0.4, 0.5], b: [1, 0.8, 0.3], density: 0.05 },
+    v2: { key: 0, ground: [0.008, 0.008, 0.012], groundAmt: 0.5, soft: 0.5, glyphGain: 1.8, cut: 0.03, contrast: 0.08, ao: 0.4,
+      autoFine: 0.12, jitter: 0.3, halo: 0.3, bloomBg: 0.7 } }),
   lights: (t) => [-2.1, -0.7, 0.7, 2.1].map((x, i) => ({ p: [x + 0.6, 1.3, 1.2], r: 2.6, c: V.mul([1.0, 0.7, 0.4], 0.9 + 0.08 * Math.sin(t * 8 + i)) }))
     .concat([{ p: [0, 3, -2], r: 8, c: [0.5, 0.2, 0.15] }]),
   ground: (mb) => stageGround(mb),
@@ -490,6 +507,8 @@ SCENES.pig = turnaround({
     wind: 0.4, fg: 1.3, glow: 1.0, vignette: 0.4, rampGamma: 0.8, rampScale: 0.95, sat: 1.4, ao: 0.25,
     voidTop: [0.03, 0.05, 0.14], pure: true, ground2: [0.008, 0.012, 0.03], glowBg: 0.32, glowLod: 2.5, bloomBg: 0.85, pureGain: 1.6, pureCut: 0.03,
     fine: { mats: ['SKIN', 'EYE', 'SPARK', 'CLOUD'] },
+    v2: { key: 0, ground: [0.008, 0.012, 0.03], groundAmt: 0.5, soft: 0.6, glyphGain: 1.6, cut: 0.03, contrast: 0.08, ao: 0.25,
+      autoFine: 0.12, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.8 },
   },
   lights: () => [-3.6, -1.25, 1.25, 3.6].map((x) => ({ p: [x - 0.6, 2.2, 2.2], r: 4.5, c: [1.4, 1.0, 0.75] })),
   ground: (mb) => mb.terrain((x, z) => (fbm(x * 0.3 + 2, z * 0.3) - 0.5) * 0.6 - 1.5, -10, 10, -8, 3, 0.3,
