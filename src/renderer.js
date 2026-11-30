@@ -269,6 +269,8 @@ class AsciiRenderer {
     gl.uniform1f(u.uVignette, e.vignette ?? 0.45);
     gl.uniform1f(u.uRaw, this.raw ? 1 : 0);
     gl.uniform1f(u.uSat, e.sat ?? 1.35);
+    gl.uniform1f(u.uRedKeep, e.redKeep ?? 0);
+    gl.uniform1f(u.uAOK, e.ao ?? 0.45);
     gl.uniform1f(u.uRampGamma, e.rampGamma ?? 0.7);
     gl.uniform1f(u.uRampScale, e.rampScale ?? 1.0);
     gl.uniform1f(u.uVoidBg, e.voidBg ?? 0.08);
