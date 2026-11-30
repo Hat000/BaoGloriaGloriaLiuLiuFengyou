@@ -142,3 +142,22 @@ Open after round 10:
 - **Renders:**
   - `docs/renders/*.jpg` in the repo.
   - Per-round full-size stills in the project files under `ascii-lookbook/` (`round5` to `round8`). Round 5 includes before/after comparisons.
+
+## First playable (`game.html`)
+
+`game.html` loads the same scenes and renderer with `src/game.js` instead of the lookbook viewer. Bundle it with `node tools/bundle.mjs game.html dist/game.html`.
+
+- **Controls.** WASD or arrows (camera-relative), Shift to hurry, drag on touch screens. 1 2 3 jump between worlds, N toggles day and night in 阳间.
+- **Forms.** 阴间: the lamp floats over ground and the bridge deck, bobs and sways at rest, leans into its drift. 阳间: the person walks with a 12-pose walk cycle, and its lantern light follows the hand. 天间: the pig glides above the steps, banks into turns and rises as it climbs.
+- **Collision.** Each scene's `game` block has `ground(x, z)`, `blocked(x, z)` (the river in 阴间 is crossed only on the bridge), `bounds`, and `solids` filled in by `build()`: circles (trees, lanterns, rocks), segments (walls) and turned boxes (houses). The player slides along them.
+- **Exits.** The ghost gate in 阴间 leads to 阳间, the top of the lane to 天间, the hall in 天间 back to 阴间.
+- **The player is its own mesh.** `R.actors` are drawn with a model matrix in the shadow and G-buffer passes. Scenes keep a `hero` object; with `hero.live` set they leave the baked player out and their lights, fine zones and motes follow `hero.p`.
+- **Game cameras are orthographic,** including 天间 (the lookbook view there is perspective). A perspective camera that follows the player zooms the world as it moves, which re-cuts every glyph.
+
+### No jitter: the snapping camera (`R.snap`)
+
+The camera moves only in whole steps of 2 cells across the screen, so every surface keeps its glyph from frame to frame. The remainder is applied as a sub-pixel shift of the finished image (`resid`, `uOff` in the composite and sprite shaders), so the view still glides. Per-cell randomness in the cell pass is keyed to world cells (`uCamC`), so the drift and dither do not reshuffle on each step. The grid gets a wider margin while snapping. The lookbook does not snap, and renders pixel-identical to before.
+
+`node tools/jitter.mjs <world>` pans one pixel per frame with the clock frozen and measures change beyond the pan. Mean change per frame (0-255 scale): 阴间 0.07 snapped against 19.2 unsnapped; 阳间 0.07; 天间 0.15. The small spike on each 2-cell step is the widest bloom mip. `?nosnap` in the page shows the old behaviour.
+
+`node tools/play.mjs <outDir> <world> "w:2,d+shift:1" [every]` holds keys for a number of seconds and saves frames.
