@@ -49,7 +49,7 @@ All of these are opt-in per scene, in `src/scenes.js`.
 ## Current state of each view
 
 - **阴间** (`#yin`): the round-1 look Fengyou loved. It is near black and white, with red spider lilies as the only colour. It is unchanged except that the lamp now uses the fine grid; an image diff against the original shows changes only in the lamp area.
-  - **Do not change 阴间's look without asking.** Every attempt to restyle it looked worse to Fengyou.
+  - **Do not change 阴间's look without asking.** Every attempt to restyle it looked worse to Fengyou, until round 9 (see below).
 - **阳间 at night** (`#yang`): the village lane with warm windows, hatched roofs, brush pines and fireflies. It uses `pure`, a low-softness glow and the fine grid on the person and windows.
 - **阳间 by day** (`#yangday`): the same lane under sun, with `shadowK` so cast shadows read.
   - Fengyou found that "glow behind glyphs" and "glyph brightness" alone can turn this view from day to night.
@@ -82,9 +82,61 @@ All of these are opt-in per scene, in `src/scenes.js`.
    - A single day/night slider that drives glow and glyph brightness together.
 5. **Grey-box prototype** once the look is settled: move the lamp through 阴间 with a following camera, and check for grid jitter in motion.
 
+## Round 9: the new renderer (`src/v2.js`)
+
+Opt-in per scene with `env.v2 = { ... }`. The old path is untouched and every scene still carries its old settings, so `?legacy=1` (or the New / Before switch in the tune panel) shows any scene through the old path. `LEGACY=1` does the same for `tools/shoot.mjs`, and `V2=key:value,key:value` overrides look values for quick tests.
+
+**The round-9 rule (revised in round 10 below): the ground carries the light, the glyph carries colour and detail.** It combines Fengyou's three strategies like this.
+
+1. **Glow behind the glyphs is a per-cell ground, not a blurred picture.**
+   - Each cell gets its own ground colour, as in text-mode art and in round-1 阴间. It is crisp where the cell holds an edge and melts into a smooth ground where the cell is flat (`soft`).
+   - `groundAmt` sets how much of the scene's light sits in the ground. Night scenes use about 0.5 on black, 天间 uses 0.7 on warm paper.
+   - Bloom is sampled with a tent filter so it has no blocks, things that emit light warm their own ground, and each glyph has a small halo (`halo`).
+2. **High-frequency detail comes from three things.**
+   - **Shape-matched glyphs.** The G-buffer is 4x4 texels per cell. Each cell splits its 16 samples into a light and a dark group, and takes the glyph whose 2x3 ink shape matches where the marked group sits. An edge through a cell becomes `_ | / \ ' ,` in the right place. Even cells fall back to the material's density ramp. Palettes per material are in `V2_PAL`.
+   - **Three glyph sizes.** Half-size where detail is high (`autoFine`, plus the old `fine` zones), double-size where nothing happens (`bigMats`, `bigThr`), base size elsewhere.
+   - **Off-grid glyphs.** Grass, leaves, cloud and flowers drift off the grid and lean with the wind (`jitter`). Particles (fireflies, soul motes, petals) are free glyphs anchored in the world with their own halo, so they move smoothly instead of snapping between cells.
+3. **Glyph colour and brightness.**
+   - Dark scenes (`key: 0`): the glyph is the bright group's colour, always a clear step above its ground (`glyphGain`, `contrast`). Hue is kept, never clipped to white.
+   - Light scenes (`key: 1`): the glyph is ink, the dark group's colour deepened and saturated, a clear step below its ground (`ink`, `contrast`). Depth edges are inked as contour lines (`edge`).
+   - Daylight (`shadow`): cells in cast shadow thin out and cool down in dark scenes, and take more ink in light scenes.
+
+State per view: every view now uses v2. Fengyou compared 阴间 old against new and chose the new renderer with the original's bold red spider lilies, so flowers stay at full glyph size, keep their own colour and sit on a dim red ground. The original 阴间 is still one click away with the Before switch.
+
+Stills and before/after pairs are in the project files under `ascii-lookbook/round9/`.
+
+Open after round 9:
+- Fengyou's verdict on how much light should sit in the ground in 天间.
+- The sky marks on the pig sheet are a little busy.
+- Not yet checked in motion with a moving camera. Free glyphs and wind lean are animated, but the grid itself still snaps.
+
+## Round 10: brush leads, glow supports
+
+Fengyou's correction after round 9: too much was resting on glow and colour blocks. Some cells showed colour with no glyph at all. The target is about 60-40, brush to glow. Glow is for lighting only: which side is brighter, and shadows, including a dark glow.
+
+**The rule now: glyphs draw every surface (shape, colour, texture). The ground behind them is only a soft wash of light and cast shadow. No cell shows colour without a glyph on it.**
+
+What changed in `src/v2.js`:
+- **No colour blocks.** `crisp: 0` with `soft: 1` removes the per-cell two-tone ground. The ground is a smooth wash (`glowLod`, in mip levels above the cell) at a lower amount (`groundAmt` about 0.3 at night, 0.18 in 天间).
+- **Dark glow** (`darkGlow`): cast shadow, read from the sun-visibility channel, darkens and cools the wash.
+- **Every surface keeps a mark** (`minTone`). Grass and roof cells between strokes get short marks instead of staying empty.
+- **Tighter strokes.** Glyphs are cut bold (`V2_WEIGHT`). `fineMats` forces half-size glyphs for whole materials (grass, roof, brush, leaf in 阳间). `pack` draws half-size glyphs larger than their pitch so neighbours touch. `autoFine` thresholds are lower.
+- **Deeper ink in light scenes** (`deep`), more hatching in shadow, and shadow ink leans blue.
+- `voidFill` sets how many sky cells carry a mark (pig sheet 0.06).
+
+How the balance is checked: `SHOW=2` renders strokes only on the flat ground, `SHOW=1` renders glow only (`?show=` in the page, and Both / Glow only / Strokes only in the tune panel). Brush share is the contrast (standard deviation of brightness) of the strokes-only image over the sum of both. It is a rough measure, not a perceptual one. Round 10 values: 阴间 69%, lamp 63%, cast 66%, 阳间 night 65%, 阳间 day 75%, person 70%, 天间 66%, pig 72%. The test that matters is that the strokes-only view reads as the full picture on its own.
+
+Stills are in the project files under `ascii-lookbook/round10/`: `<scene>.png`, `<scene>_before_after.png` (round 9 against now) and `<scene>_strokes_glow.png`.
+
+**天间 on a toned ground (`key: 2`).** Ink on pale paper left bright marble as bare paper with a few dots, and Fengyou rejected that: the background colour must not convey the scene. 天间 now sits on a mid sky-blue ground. Surfaces brighter than the ground are drawn with dense light glyphs (marble, stairs, parasols, cloud), darker ones with ink (lattice, roofs, pine). Stills: `ascii-lookbook/round10/tian_toned*.png`.
+
+Open after round 10:
+- 天间: the hall and the pine are low in contrast against the blue ground, and the palette is now blue and white instead of pale paper. Awaiting Fengyou's verdict.
+- Not yet checked in motion with a moving camera, or for frame rate on a real GPU.
+
 ## Where things are
 
-- **Branch:** `claude/project-thread-e8nm8u`.
+- **Branch:** `claude/project-thread-u3jvg2` (round 9), built on `claude/project-thread-e8nm8u`.
   - PR #1 is merged.
   - PR #2 holds the round-4 rebuild and everything after it.
 - **Renders:**

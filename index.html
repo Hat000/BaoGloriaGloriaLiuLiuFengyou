@@ -39,6 +39,7 @@
   #nav a:hover { color: var(--bone); }
   #nav a:focus-visible { outline: 1px solid var(--soul); outline-offset: 2px; }
   #error { position: fixed; inset: 0; display: grid; place-items: center; font: 14px var(--mono); color: var(--lily); padding: 0 16px; }
+  #error[hidden] { display: none; }
   body[data-still] #nav { display: none; }
   #tune { position: fixed; top: calc(16px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); width: 236px; max-width: calc(100vw - 32px);
     background: rgba(5,8,10,.78); border: 1px solid rgba(127,148,150,.35); color: var(--bone); font: 400 11px/1.4 var(--mono); padding: 10px 12px; backdrop-filter: blur(6px); }
@@ -51,6 +52,8 @@
   #tune .row { display: flex; gap: 6px; margin-top: 10px; }
   #tune button { flex: 1; font: inherit; color: var(--bone); background: transparent; border: 1px solid rgba(127,148,150,.5); padding: 4px 6px; cursor: pointer; }
   #tune button:hover { border-color: var(--soul); color: var(--soul); }
+  #tune .seg { margin: 0 0 6px; } #tune .seg button.on { border-color: var(--soul); color: var(--soul); background: rgba(158,243,255,.08); }
+  #tune { max-height: calc(100vh - 120px); overflow-y: auto; }
   #tune output { display: block; margin-top: 8px; color: var(--mist); font-size: 10px; word-break: break-all; user-select: all; }
   body.paper #tune { background: rgba(245,238,224,.85); color: #3a2a22; }
   body[data-still] #tune { display: none; }
@@ -61,7 +64,7 @@
 <div class="hud" id="head"><div id="title"></div><div id="subtitle"></div></div>
 <div class="hud" id="labels"></div>
 <nav id="nav"></nav>
-<details id="tune"><summary>Tune glow and shadow</summary><div id="tuneBody"></div></details>
+<details id="tune"><summary>Tune the look</summary><div id="tuneBody"></div></details>
 <div id="error" hidden></div>
 <script>if (location.search.includes('still')) document.body.dataset.still = '1';</script>
 <!--SCRIPTS-START-->
@@ -70,6 +73,7 @@
 <script src="src/glyphs.js"></script>
 <script src="src/shaders.js"></script>
 <script src="src/renderer.js"></script>
+<script src="src/v2.js"></script>
 <script src="src/props.js"></script>
 <script src="src/characters.js"></script>
 <script src="src/scenes.js"></script>

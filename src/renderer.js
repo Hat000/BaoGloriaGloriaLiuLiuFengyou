@@ -1,6 +1,6 @@
 'use strict';
 // WebGL2 ASCII renderer.
-// Pass 1: shadow map from the moon.  Pass 2: G-buffer at 2x2 texels per text cell
+// Pass 1: shadow map from the moon.  Pass 2: G-buffer at 2x2 texels per text cell (4x4 for env.v2 scenes, see v2.js)
 // (lit colour + material, depth/sway/fog, emissive).  Pass 3: one glyph per cell.
 
 const SS = 2; // G-buffer texels per cell, per axis
@@ -111,10 +111,13 @@ class AsciiRenderer {
   ensureGBuffer() {
     const gl = this.gl;
     const W = this.canvas.width, H = this.canvas.height;
-    const cols = Math.ceil(W / this.cellW) + 2, rows = Math.ceil(H / this.cellH) + 2;
-    if (cols === this.cols && rows === this.rows && this.gW) return;
-    this.cols = cols; this.rows = rows;
-    const w = cols * SS, h = rows * SS; this.gW = w; this.gH = h;
+    let cols = Math.ceil(W / this.cellW) + 2, rows = Math.ceil(H / this.cellH) + 2;
+    const v2 = this.useV2();
+    const ss = v2 ? 4 : SS;
+    if (v2) { cols += cols & 1; rows += rows & 1; }   // double-size glyphs need an even grid
+    if (cols === this.cols && rows === this.rows && this.gW && ss === this.ss) return;
+    this.cols = cols; this.rows = rows; this.ss = ss;
+    const w = cols * ss, h = rows * ss; this.gW = w; this.gH = h;
     if (this.gb) { this.gb.tex.forEach((t) => gl.deleteTexture(t)); gl.deleteRenderbuffer(this.gb.depth); gl.deleteFramebuffer(this.gb.fb); }
     const tex = [this.tex(w, h, { filter: gl.LINEAR, mip: true }), this.tex(w, h), this.tex(w, h, { filter: gl.LINEAR, mip: true }), this.tex(w, h)];
     const fb = gl.createFramebuffer();
@@ -128,6 +131,8 @@ class AsciiRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.gb = { fb, tex, depth };
   }
+
+  useV2() { return !!(this.scene && this.scene.env.v2 && !this.legacy); }
 
   // ---------- scene ----------
   loadScene(scene) {
@@ -256,9 +261,10 @@ class AsciiRenderer {
 
     // particles
     const parts = sc.particles ? sc.particles(t) : [];
+    this.v2Parts = parts;
     if (parts.length) {
       const arr = new Float32Array(parts.length * 8);
-      parts.forEach((q, i) => arr.set([...q.p, ...q.c, q.s * SS, q.m], i * 8));
+      parts.forEach((q, i) => arr.set([...q.p, ...q.c, q.s * this.ss, q.m], i * 8));
       gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuf);
       gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
       const pp = this.pointProg;
@@ -266,13 +272,18 @@ class AsciiRenderer {
       gl.uniformMatrix4fv(pp.u.uVP, false, cam.vp);
       this.setLightUniforms(pp.u, cam, t, lights);
       gl.bindVertexArray(this.pointVao);
+      // v2 draws particles as free glyphs later; here they only feed the bloom
+      const v2p = this.useV2();
+      if (v2p) { gl.drawBuffers([gl.NONE, gl.NONE, gl.COLOR_ATTACHMENT2, gl.NONE]); gl.depthMask(false); }
       gl.drawArrays(gl.POINTS, 0, parts.length);
+      if (v2p) { gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]); gl.depthMask(true); }
     }
     gl.bindTexture(gl.TEXTURE_2D, this.gb.tex[2]);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, this.gb.tex[0]);
     gl.generateMipmap(gl.TEXTURE_2D);
 
+    if (this.useV2()) { this.compositeV2(t, cam); this.lastCam = cam; return; }
     // ---- composite ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);

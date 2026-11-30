@@ -17,8 +17,8 @@ const url = 'file://' + path.resolve('index.html');
 for (const s of scenes) {
   const t0 = Date.now();
   await page.goto('about:blank');
-  await page.goto(`${url}?still=1&t=${T}&dpr=${SCALE}${process.env.RAW ? '&raw=1' : ''}#${s}`);
-  try { await page.waitForSelector('body[data-ready="1"]', { timeout: 120000 }); }
+  await page.goto(`${url}?still=1&t=${T}&dpr=${SCALE}${process.env.RAW ? '&raw=1' : ''}${process.env.LEGACY ? '&legacy=1' : ''}${process.env.SHOW ? '&show=' + process.env.SHOW : ''}${process.env.V2 ? '&v2=' + process.env.V2 : ''}#${s}`);
+  try { await page.waitForSelector('body[data-ready="1"]', { timeout: 40000 }); }
   catch (e) { console.log('timeout', s); continue; }
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${out}/${s}.png` });
