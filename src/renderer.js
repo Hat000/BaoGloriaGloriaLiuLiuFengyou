@@ -106,7 +106,7 @@ class AsciiRenderer {
     this.cols = cols; this.rows = rows;
     const w = cols * SS, h = rows * SS; this.gW = w; this.gH = h;
     if (this.gb) { this.gb.tex.forEach((t) => gl.deleteTexture(t)); gl.deleteRenderbuffer(this.gb.depth); gl.deleteFramebuffer(this.gb.fb); }
-    const tex = [this.tex(w, h, { filter: gl.LINEAR }), this.tex(w, h), this.tex(w, h, { filter: gl.LINEAR, mip: true })];
+    const tex = [this.tex(w, h, { filter: gl.LINEAR }), this.tex(w, h), this.tex(w, h, { filter: gl.LINEAR, mip: true }), this.tex(w, h)];
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     tex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
@@ -114,7 +114,7 @@ class AsciiRenderer {
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.gb = { fb, tex, depth };
   }
@@ -221,12 +221,19 @@ class AsciiRenderer {
     gl.clearBufferfv(gl.COLOR, 0, [...fogDisp, 0]);
     gl.clearBufferfv(gl.COLOR, 1, [1, 1, 0.5, 1]);
     gl.clearBufferfv(gl.COLOR, 2, [0, 0, 0, 1]);
+    gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const wp = this.worldProg;
     gl.useProgram(wp.p);
     gl.uniformMatrix4fv(wp.u.uVP, false, cam.vp);
     gl.uniformMatrix4fv(wp.u.uModel, false, M4.ident());
     gl.uniform1f(wp.u.uWind, e.wind ?? 1);
+    gl.uniform1f(wp.u.uAspect, (this.cols * this.cellW) / (this.rows * this.cellH));
+    gl.uniform1f(wp.u.uTileFreq, e.tile ?? 4);
+    gl.uniform1f(wp.u.uStrokes, e.strokes ? 1 : 0);
+    gl.uniform1f(wp.u.uRays, e.rays ? e.rays.amt : 0);
+    gl.uniform1f(wp.u.uRayLen, e.rays ? e.rays.len : 30);
+    gl.uniform3fv(wp.u.uRayCol, e.rays ? e.rays.col : [0, 0, 0]);
     this.setLightUniforms(wp.u, cam, t, lights);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
@@ -255,7 +262,9 @@ class AsciiRenderer {
     const cp = this.compProg, u = cp.u;
     gl.useProgram(cp.p);
     const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
-    bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.atlasTex, 'uAtlas');
+    bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.atlasTex, 'uAtlas'); bind(4, this.gb.tex[3], 'uS');
+    gl.uniform1f(u.uMarbleBg, e.marbleBg ?? 0.75);
+    gl.uniform1f(u.uInk, e.ink ? 1 : 0);
     gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height);
     gl.uniform2f(u.uCell, this.cellW, this.cellH);
     gl.uniform2f(u.uGrid, this.cols, this.rows);

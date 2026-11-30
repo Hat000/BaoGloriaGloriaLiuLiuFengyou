@@ -2,7 +2,7 @@
 // Viewer: picks a scene, runs the renderer, places labels.
 // URL: #yin, #lamp, #cast ...   ?still=1&t=4 renders one frame at time t (for screenshots).
 
-const ORDER = ['yin', 'lamp', 'cast', 'yang', 'dusk', 'person', 'tian', 'pig'];
+const ORDER = ['yin', 'lamp', 'cast', 'yang', 'person', 'tian', 'pig'];
 
 (async function main() {
   const params = new URLSearchParams(location.search);

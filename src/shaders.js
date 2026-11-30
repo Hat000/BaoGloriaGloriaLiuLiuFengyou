@@ -115,10 +115,33 @@ in vec3 vPos; in vec3 vNor; in vec3 vCol; flat in int vMat; in float vAux; in fl
 layout(location=0) out vec4 oCol;
 layout(location=1) out vec4 oData;
 layout(location=2) out vec4 oEmit;
+layout(location=3) out vec4 oDir;   // x: screen angle of the stroke / PI, y: stroke on, z: line mask
 ${MAT_GLSL}
 ${LIGHT_UNIFORMS}
+uniform mat4 uVP; uniform float uAspect, uTileFreq, uStrokes;
+uniform float uRays, uRayLen; uniform vec3 uRayCol;
 ${GLSL_NOISE}
 ${LIGHT_FUNCS}
+// screen-space angle (0..1 = 0..PI) of a world direction at P
+float screenAngle(vec3 P, vec3 d){
+  vec4 a = uVP * vec4(P, 1.), b = uVP * vec4(P + d * 0.05, 1.);
+  vec2 s = b.xy / b.w - a.xy / a.w; s.x *= uAspect;
+  float th = atan(s.y, s.x); if (th < 0.) th += 3.14159265;
+  return th / 3.14159265;
+}
+// light shafts: march from the surface toward the eye through the sun's shadow map
+float shafts(vec3 P){
+  vec3 toEye = uCamPos - P; float D = min(length(toEye), uRayLen); vec3 dir = normalize(toEye);
+  float j = hash12(gl_FragCoord.xy + fract(uTime) * 61.);
+  float lit = 0.;
+  for (int i = 0; i < 24; i++) {
+    vec3 X = P + dir * D * (float(i) + j) / 24.;
+    vec4 sp = uShadowVP * vec4(X, 1.); vec3 sc = sp.xyz / sp.w * 0.5 + 0.5;
+    float s = (sc.x < 0. || sc.x > 1. || sc.y < 0. || sc.y > 1.) ? 1. : texture(uShadow, vec3(sc.xy, sc.z - 0.002));
+    lit += s;
+  }
+  return lit / 24. * D / uRayLen;
+}
 float flicker(vec3 P){ return 0.8 + 0.2 * vnoise(vec2(uTime * 9. + P.x * 3., P.z * 3.)) + 0.1 * sin(uTime * 23. + P.y * 7.); }
 void main(){
   vec3 P = vPos, N = normalize(vNor);
@@ -155,6 +178,50 @@ void main(){
   else if (m == M_CLOUD) { wrap = 0.9; rim = 1.4; sway = vnoise(P.xz * 0.8 + uTime * 0.1); }
   else if (m == M_STONE || m == M_ROOF) { spec = 0.08; }
   else if (m == M_FLOWER) { sway = hash12(floor(P.xz * 14.) + floor(P.y * 14.)); emit = vCol * 0.1; wrap = 0.4; }
+  else if (m == M_BRUSH) { wrap = 0.55; rim = 1.0; alb = vCol * (0.75 + 0.5 * hash12(floor(P.xz * 4.) + floor(P.y * 4.) * 7.)); }
+  else if (m == M_SILK) {
+    float fold = sin(dot(P.xz, vec2(1.0, 0.7)) * 9. + sin(P.y * 0.8) * 1.5);
+    vec3 T = normalize(cross(N, vec3(0, 1, 0)) + 1e-4);
+    N = normalize(N + T * fold * 0.45);
+    wrap = 0.8; rim = 1.2; spec = 0.05;
+  }
+  else if (m == M_MARBLE) { spec = 0.12; wrap = 0.05; float v = fbm(P.xz * 0.6 + P.y); alb = vCol * (0.92 + 0.12 * v); }
+  else if (m == M_PLANK) { wrap = 0.2; }
+
+  // stroke direction for brush-like materials
+  vec4 dirOut = vec4(0);
+  if (uStrokes < 0.5) {}
+  else if (m == M_ROOF && N.y < 0.97) {
+    vec3 down = normalize(vec3(0, -1, 0) - N * dot(N, vec3(0, -1, 0)));
+    vec3 across = normalize(cross(N, down));
+    float row = fract(dot(P, across) * uTileFreq);
+    dirOut = vec4(screenAngle(P, down), 1., step(row, 0.55), 0);
+  } else if (m == M_GRASS) {
+    // blades: world-anchored columns across the screen, bands along the view, so each blade
+    // becomes a short vertical streak of strokes with its own lean and shade
+    vec3 rgt = normalize(cross(uCamFwd, vec3(0, 1, 0))); vec2 fw = normalize(uCamFwd.xz + 1e-4);
+    float u = dot(P.xz, rgt.xz) * 7.5, bc = floor(u);
+    float v = dot(P.xz, fw) * (0.6 + 0.8 * hash12(vec2(bc, 9.7))) + hash12(vec2(bc, 3.1)) * 3.;
+    vec2 id = vec2(bc, floor(v));
+    float hb = hash12(id);
+    float lean = (hash12(id + 1.7) - 0.5) * 0.45 + (sway - 0.5) * 0.35;
+    vec3 up = normalize(rgt * lean + vec3(0, 1, 0));
+    float shadeB = 0.55 + 0.9 * hash12(id + 4.2);
+    alb *= shadeB; if (hash12(id + 8.8) > 0.88) alb = mix(alb, vec3(0.16, 0.17, 0.06), 0.7);
+    dirOut = vec4(screenAngle(P, up), 1., step(hb, 0.5), 0);
+  } else if (m == M_BRUSH) {
+    vec3 cid = floor(P * 3.5);
+    float a = hash12(cid.xz + cid.y * 13.1) * 6.2832;
+    vec3 T = normalize(cross(N, vec3(0.3, 1, 0.1)));
+    vec3 B = cross(N, T);
+    vec3 d = normalize(T * cos(a) + B * sin(a) + vec3(0, 0.6, 0));
+    float sw = sin(uTime * 1.3 + P.x * 0.5) * 0.1;
+    dirOut = vec4(fract(screenAngle(P, d) + sw), 1., step(hash12(cid.xy + 5.3), 0.86), 0);
+  } else if ((m == M_PLANK || m == M_SILK) && abs(N.y) < 0.6) {
+    vec3 T = normalize(cross(N, vec3(0, 1, 0)));
+    float col = fract(dot(P, T) * uTileFreq * (m == M_SILK ? 0.7 : 1.0));
+    dirOut = vec4(screenAngle(P, vec3(0, 1, 0)), 1., step(col, m == M_SILK ? 0.7 : 0.5), 0);
+  }
 
   vec3 c;
   bool emissive = (m == M_FIRE || m == M_SPARK || m == M_GLASS || m == M_PAPER || m == M_SHROOM || m == M_RUNE || m == M_GOLD);
@@ -173,11 +240,17 @@ void main(){
   }
   float fogAmt;
   c = applyFog(c, P, fogLight, fogAmt);
+  if (uRays > 0.) {
+    vec3 rd = normalize(P - uCamPos);
+    float phase = 0.35 + 0.65 * pow(max(dot(rd, uMoonDir), 0.), 3.);
+    c += uRayCol * shafts(P) * phase * uRays;
+  }
   emit *= (1. - fogAmt * 0.6);
   float vd = dot(P - uCamPos, uCamFwd);
   oCol = vec4(tonemap(c), float(m) / 255.);
   oData = vec4(encDepth(vd), sway, fogAmt);
   oEmit = vec4(tonemap(emit), 1.);
+  oDir = dirOut;
 }`;
 
 // Particles: sparks, embers, will-o-wisps, petals. Rendered as points into the same G-buffer.
@@ -197,7 +270,7 @@ void main(){
 const POINT_FS = `#version 300 es
 precision highp float;
 in vec3 vCol; in vec3 vPos; flat in int vMat;
-layout(location=0) out vec4 oCol; layout(location=1) out vec4 oData; layout(location=2) out vec4 oEmit;
+layout(location=0) out vec4 oCol; layout(location=1) out vec4 oData; layout(location=2) out vec4 oEmit; layout(location=3) out vec4 oDir;
 ${MAT_GLSL}
 ${LIGHT_UNIFORMS}
 ${GLSL_NOISE}
@@ -209,6 +282,7 @@ void main(){
   oCol = vec4(tonemap(c), float(vMat) / 255.);
   oData = vec4(encDepth(vd), hash12(gl_FragCoord.xy), 0.);
   oEmit = vec4(tonemap(vCol * (1. - fa * 0.5)), 1.);
+  oDir = vec4(0);
 }`;
 
 const QUAD_VS = `#version 300 es
@@ -218,7 +292,8 @@ void main(){ gl_Position = vec4(P[gl_VertexID], 0., 1.); }`;
 function compositeFS(tables) {
   return `#version 300 es
 precision highp float;
-uniform sampler2D uC, uD, uE, uAtlas;
+uniform sampler2D uC, uD, uE, uS, uAtlas;
+uniform float uMarbleBg, uInk;
 uniform vec2 uRes, uCell, uGrid, uOff, uAtlasGrid;
 uniform vec2 uCamCell;
 uniform float uTime, uBgAmt, uFgGain, uGlow, uVignette, uRaw, uRampGamma, uRampScale, uVoidBg, uCloudBg;
@@ -229,7 +304,7 @@ out vec4 o;
 ${MAT_GLSL}
 ${GLSL_NOISE}
 ${tables}
-struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; };
+struct Cell { vec3 col; vec3 front; int mat; float depth; float sway; float fog; vec4 dir; };
 float dec(vec4 d){ return d.r + d.g / 255.; }
 Cell fetchCell(ivec2 ci){
   ivec2 g = ivec2(uGrid);
@@ -241,7 +316,7 @@ Cell fetchCell(ivec2 ci){
     vec4 C = texelFetch(uC, t, 0), D = texelFetch(uD, t, 0);
     c.col += C.rgb;
     float d = dec(D);
-    if (d < c.depth) { c.depth = d; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.sway = D.b; c.fog = D.a; }
+    if (d < c.depth) { c.depth = d; c.front = C.rgb; c.mat = int(C.a * 255. + .5); c.sway = D.b; c.fog = D.a; c.dir = texelFetch(uS, t, 0); }
   }
   c.col *= 0.25;
   return c;
@@ -270,6 +345,8 @@ void main(){
   col = sat(col, uSat);
   float lum = dot(col, vec3(0.3, 0.55, 0.15));
   float L = pow(clamp(lum, 0., 1.), uRampGamma) * uRampScale;
+  // ink mode: paper is the light, glyphs are ink laid down where the image is dark
+  if (uInk > 0.5) L = pow(clamp(1. - lum, 0., 1.), uRampGamma) * uRampScale;
   vec2 wc = vec2(ci) + uCamCell;
   float h = hash12(wc), h2 = hash12(wc + 31.7);
   int m = C.mat;
@@ -277,7 +354,33 @@ void main(){
   int g = G_SPACE;
   float bgK = uBgAmt, fgK = uFgGain;
 
-  if (m == M_GRASS) {
+  if (C.dir.y > 0.5 && m != M_FLOWER) {
+    // brush strokes: the glyph follows the surface's stroke direction on screen
+    float jit = (m == M_GRASS) ? (h - 0.5) * 0.05 : (m == M_BRUSH ? (h - 0.5) * 0.08 : 0.);
+    float th = fract(C.dir.x + jit + 1.) * 3.14159265;
+    int sg = (th < 0.52 || th > 2.62) ? G_DASH : (th < 1.31 ? G_SLASH : (th < 1.83 ? G_BAR : G_BSLASH));
+    bool line = C.dir.z > 0.5;
+    if (m == M_GRASS) {
+      g = line && lum > 0.05 + 0.08 * h ? sg : (h2 < 0.12 ? G_DOT : G_SPACE);
+      if (!line) bgK *= 0.55;
+    } else if (m == M_ROOF) {
+      g = line ? (L > 0.05 ? sg : G_DOT) : (L > 0.35 ? G_DOT : G_SPACE);
+      if (!line) bgK *= 0.7;
+    } else if (m == M_BRUSH) {
+      g = line ? sg : G_SPACE;
+      fgK *= 0.8 + 0.5 * h;
+    } else if (m == M_SILK) {
+      g = line ? (L > 0.2 ? sg : pick(S_MIST, L * 2.)) : pick(S_MIST, L);
+      bgK = uMarbleBg;
+    } else {
+      g = line ? sg : pick(S_BARK, L * 0.7);
+    }
+  } else if (m == M_MARBLE) {
+    g = pick(S_CLOUD, 0.05 + (1. - smoothstep(0.25, 0.9, lum)) * 0.55 + (h - .5) * 0.1);
+    bgK = uMarbleBg; fgK = 1.1;
+  } else if (m == M_SILK) {
+    g = pick(S_MIST, L); bgK = uMarbleBg;
+  } else if (m == M_GRASS) {
     float dens = smoothstep(0.03, 0.3, lum);
     if (h2 > dens + 0.12) g = pick(S_GRASS, h * 0.35);
     else {
@@ -349,10 +452,12 @@ void main(){
   if (uRaw > 0.5) { o = vec4(col, 1.); return; }
   float a = glyph(g, lf);
   vec3 fg = col * fgK * (1.0 + 0.8 * (1. - smoothstep(0., 0.4, lum)));
+  if (uInk > 0.5) { fg = sat(col, 1.6) * mix(0.08, 0.45, lum); bgK = min(max(bgK, uMarbleBg), uMarbleBg + 0.1); }
   vec2 suv = vec2(c.x, uGrid.y - c.y) / uGrid;
   vec3 sm = texture(uC, suv).rgb;
   sm = sat(sm, uSat);
   vec3 bg = mix(col, sm, 0.7) * bgK;
+  if (uInk > 0.5) bg = mix(vec3(0.95, 0.91, 0.83), mix(col, sm, 0.7), 0.78) * bgK;
   vec3 outc = mix(bg, fg, a) * shadeK;
 
   // bloom from emissive buffer

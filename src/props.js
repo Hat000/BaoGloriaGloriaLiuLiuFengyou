@@ -261,3 +261,189 @@ function pavilion(mb, r0 = 1.4, h = 2.2) {
     mb.tube([Math.cos(a) * (r0 + 0.8), 0.3 + h + 0.12, Math.sin(a) * (r0 + 0.8)], [Math.cos(a) * (r0 + 1.15), 0.3 + h + 0.45, Math.sin(a) * (r0 + 1.15)], 0.06, 0.02, 4, C.gold, MAT.GOLD, 0.5);
   }
 }
+
+// ---------------------------------------------------------------- 阳间 village pieces
+// Village house: stone plinth, whitewashed lower wall, timber (PLANK) upper wall with glowing
+// paper lattice windows, a big hatched tile roof with upturned eaves. Front faces +z.
+function villageHouse(mb, w, d, o = {}) {
+  const r = rng(o.seed || 1);
+  const plaster = o.plaster || hex('#8d8a80'), timber = hex('#3a2418'), plinth = hex('#4d4b48');
+  const wallH = o.wallH || 2.3;
+  mb.box([0, 0.18, 0], [w + 0.5, 0.36, d + 0.5], plinth, MAT.STONE);
+  mb.box([0, 0.36 + 0.55, 0], [w, 1.1, d], plaster, MAT.STONE);
+  mb.box([0, 1.46 + (wallH - 1.1) / 2, 0], [w - 0.05, wallH - 1.1, d - 0.05], timber, MAT.PLANK);
+  // corner and front posts
+  const posts = Math.max(2, Math.round(w / 1.4));
+  for (let i = 0; i <= posts; i++) {
+    const x = -w / 2 + (i * w) / posts;
+    mb.box([x, 0.36 + wallH / 2, d / 2 + 0.02], [0.14, wallH, 0.14], hex('#2a1810'), MAT.WOOD);
+  }
+  mb.box([0, 0.36 + wallH, d / 2 + 0.03], [w + 0.2, 0.16, 0.16], hex('#2a1810'), MAT.WOOD);
+  // lattice windows (warm), one per bay except the door bay
+  const bays = posts, door = o.door ?? Math.floor(bays / 2);
+  for (let i = 0; i < bays; i++) {
+    const x = -w / 2 + ((i + 0.5) * w) / bays, bw = w / bays - 0.35;
+    if (i === door) {
+      mb.box([x, 0.36 + 0.95, d / 2 + 0.01], [bw * 0.8, 1.85, 0.04], [1.0, 0.62, 0.3], MAT.PAPER, o.doorGlow ?? 1.1);
+      continue;
+    }
+    if (r() < (o.darkChance || 0.25)) continue;
+    const y = 1.75, wh = 0.75;
+    mb.box([x, y, d / 2 + 0.01], [bw, wh, 0.04], [1.0, 0.6, 0.28], MAT.PAPER, r.range(0.6, 1.0));
+    for (let k = -2; k <= 2; k++) mb.box([x + (k * bw) / 5, y, d / 2 + 0.05], [0.035, wh, 0.03], timber, MAT.WOOD);
+    for (let k = -1; k <= 1; k++) mb.box([x, y + (k * wh) / 3, d / 2 + 0.05], [bw, 0.035, 0.03], timber, MAT.WOOD);
+  }
+  // side windows
+  for (const sx of [-1, 1]) if (r() < 0.6) mb.box([sx * (w / 2 + 0.01), 1.8, 0], [0.04, 0.6, d * 0.35], [1.0, 0.58, 0.26], MAT.PAPER, 0.7);
+  mb.with(M4.translate(0, 0.36 + wallH + 0.05, 0), () => curvedRoof(mb, w, d, o.roofH || 1.5, o.overhang || 0.8, o.tile || hex('#3a4252'), hex('#20242c')));
+}
+
+// Low dry-stone wall along a polyline.
+function stoneWall(mb, pts, h = 0.6, seed = 3) {
+  const r = rng(seed);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const n = Math.ceil(V.len(V.sub(b, a)) / 0.45);
+    for (let k = 0; k < n; k++) {
+      const p = V.lerp(a, b, (k + 0.5) / n);
+      for (let layer = 0; layer < 2; layer++) {
+        mb.blob([p[0] + r.range(-0.06, 0.06), p[1] + 0.15 + layer * h * 0.45, p[2] + r.range(-0.06, 0.06)],
+          [r.range(0.22, 0.3), r.range(0.14, 0.2), r.range(0.2, 0.28)],
+          { col: V.mul(hex('#5d6066'), r.range(0.7, 1.05)), mat: MAT.STONE, noise: 0.25, seed: i * 31 + k * 3 + layer, lat: 4, lon: 6 });
+      }
+    }
+  }
+}
+
+// Brush-stroke pine (松): crooked trunk, layered flat needle pads drawn as strokes.
+function brushPine(mb, seed, s = 1, col = hex('#4f9a8e')) {
+  const r = rng(seed);
+  const pads = [];
+  const grow = (p, dir, len, rad, depth) => {
+    const end = V.add(p, V.mul(V.norm(dir), len));
+    mb.tube(p, end, rad, rad * 0.7, 6, C.barkDark, MAT.BARK, depth > 1 ? 0.1 : 0);
+    if (depth >= 3) { pads.push(end); return; }
+    const n = depth === 0 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const d = V.add(V.norm(dir), [r.range(-1.3, 1.3), r.range(-0.1, 0.45), r.range(-1.0, 1.0)]);
+      grow(end, d, len * r.range(0.6, 0.85), rad * 0.62, depth + 1);
+    }
+    if (depth >= 1) pads.push(end);
+  };
+  grow([0, -0.2, 0], [r.range(-0.4, 0.4), 1, r.range(-0.2, 0.2)], 1.9 * s, 0.3 * s, 0);
+  pads.forEach((t, i) => {
+    const c = V.lerp(col, V.mul(col, 0.55), r() * 0.7);
+    mb.blob(V.add(t, [0, 0.12 * s, 0]), [r.range(0.7, 1.15) * s, r.range(0.22, 0.34) * s, r.range(0.6, 1.0) * s],
+      { col: c, mat: MAT.BRUSH, aux: 0.25, noise: 0.35, seed: seed * 7 + i, lat: 5, lon: 9 });
+  });
+}
+
+// Tall grass tuft: a fan of thin blades (strokes) for the foreground.
+function grassTuft(mb, seed, h = 0.9, col = hex('#4d7a5a')) {
+  const r = rng(seed);
+  for (let i = 0; i < 9; i++) {
+    const a = r() * TAU, lean = r.range(0.1, 0.45);
+    const base = [Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08];
+    const tip = [base[0] + Math.cos(a) * lean * h, h * r.range(0.7, 1.1), base[2] + Math.sin(a) * lean * h * 0.6];
+    mb.tube(base, tip, 0.035, 0.006, 3, V.lerp(col, hex("#a3b45a"), r() * r()), MAT.GRASS, 0);
+  }
+}
+
+// ---------------------------------------------------------------- 天间 palace pieces
+const TIAN = {
+  marble: hex('#e9e3d6'), marbleShade: hex('#d8d0c0'), lacquer: hex('#9a2a1c'), timber: hex('#1c140f'),
+  timberWarm: hex('#2e2016'), tile: hex('#2e3640'), gold: [1.0, 0.8, 0.45], silk: hex('#f2ede2'),
+};
+
+// Bracket set (斗拱): three stepped layers of blocks, wider as they rise.
+function dougong(mb, s = 1) {
+  for (let L = 0; L < 3; L++) {
+    const y = L * 0.22 * s, w = (0.35 + L * 0.32) * s;
+    mb.box([0, y, 0], [0.22 * s, 0.14 * s, 0.22 * s], TIAN.timberWarm, MAT.WOOD);
+    mb.box([0, y + 0.11 * s, 0.05 * s * L], [w, 0.08 * s, 0.14 * s], L === 2 ? TIAN.gold : TIAN.timber, L === 2 ? MAT.GOLD : MAT.WOOD, 0.15);
+    for (const sx of [-1, 1]) mb.box([sx * w / 2, y + 0.18 * s, 0.05 * s * L], [0.16 * s, 0.1 * s, 0.16 * s], TIAN.timberWarm, MAT.WOOD);
+  }
+}
+
+// A great hall (殿): marble terrace, red columns, bracketed eaves, double hipped roof,
+// white silk drapes hung between the columns. Front faces +z.
+function palaceHall(mb, o = {}) {
+  const w = o.w || 24, d = o.d || 10, colH = o.colH || 8, bays = o.bays || 7;
+  mb.box([0, -0.6, 0], [w + 3, 1.2, d + 3], TIAN.marble, MAT.MARBLE);
+  // inner wall: dark latticed timber, deep in shadow
+  mb.box([0, colH / 2, -0.8], [w - 1.2, colH, d - 2.4], TIAN.timber, MAT.PLANK);
+  for (let i = 0; i <= bays; i++) {
+    const x = -w / 2 + (i * w) / bays;
+    for (const z of [d / 2, -d / 2]) {
+      mb.tube([x, 0, z], [x, colH, z], 0.42, 0.38, 10, TIAN.lacquer, MAT.WOOD);
+      mb.tube([x, 0, z], [x, 0.35, z], 0.6, 0.55, 10, TIAN.marbleShade, MAT.MARBLE, 0, { cap: true });
+    }
+    // brackets on top of every column, and between columns
+    mb.with(M4.translate(x, colH + 0.25, d / 2 + 0.2), () => dougong(mb, 1.4));
+    if (i < bays) mb.with(M4.translate(x + w / bays / 2, colH + 0.25, d / 2 + 0.2), () => dougong(mb, 1.2));
+  }
+  // architrave beams with a gold band
+  mb.box([0, colH + 0.05, d / 2], [w + 0.8, 0.5, 0.5], TIAN.timber, MAT.WOOD);
+  mb.box([0, colH - 0.25, d / 2 + 0.26], [w + 0.6, 0.12, 0.04], TIAN.gold, MAT.GOLD, 0.25);
+  // silk drapes, gathered unevenly
+  const r = rng(o.seed || 4);
+  for (let i = 0; i < bays; i++) {
+    if (r() < (o.openBays ?? 0.25)) continue;
+    const x = -w / 2 + ((i + 0.5) * w) / bays, bw = w / bays - 1.0;
+    const hang = colH - 0.4 - r.range(0, 1.5);
+    mb.with(M4.chain(M4.translate(x, colH - 0.35, d / 2 + 0.55), M4.rotX(r.range(-0.06, 0.03))), () => {
+      mb.box([0, -hang / 2, 0], [bw, hang, 0.06], TIAN.silk, MAT.SILK, 0.4);
+    });
+  }
+  // lower eave roof, upper storey, upper roof
+  mb.with(M4.translate(0, colH + 1.15, 0), () => curvedRoof(mb, w + 1, d + 1, 2.4, 2.4, TIAN.tile, hex('#1f252c')));
+  const uw = w * 0.72, ud = d * 0.6, uh = colH * 0.45;
+  mb.box([0, colH + 2.8 + uh / 2, 0], [uw, uh, ud], TIAN.timberWarm, MAT.PLANK);
+  for (let i = 0; i <= 5; i++) mb.tube([-uw / 2 + (i * uw) / 5, colH + 2.8, ud / 2 + 0.1], [-uw / 2 + (i * uw) / 5, colH + 2.8 + uh, ud / 2 + 0.1], 0.28, 0.26, 8, TIAN.lacquer, MAT.WOOD);
+  for (let i = 0; i < 9; i++) mb.with(M4.translate(-uw / 2 + ((i + 0.5) * uw) / 9, colH + 2.9 + uh, ud / 2 + 0.25), () => dougong(mb, 1.0));
+  mb.with(M4.translate(0, colH + 3.5 + uh, 0), () => curvedRoof(mb, uw + 1, ud + 1, 3.2, 2.2, TIAN.tile, hex('#1f252c')));
+  // gold ridge beasts
+  for (const sx of [-1, 1]) mb.blob([sx * (uw / 2 - 2.2), colH + 3.5 + uh + 3.5, 0], [0.4, 0.7, 0.3], { col: TIAN.gold, mat: MAT.GOLD, aux: 0.5, noise: 0.2, lat: 4, lon: 6 });
+}
+
+// Tower of stacked balconied storeys rising out of frame.
+function palaceTower(mb, floors = 6, r0 = 5, fh = 5.5, seed = 9) {
+  const r = rng(seed);
+  for (let f = 0; f < floors; f++) {
+    const y = f * fh, rr = r0 * (1 - f * 0.05);
+    mb.tube([0, y, 0], [0, y + fh * 0.75, 0], rr * 0.8, rr * 0.8, 16, TIAN.timber, MAT.PLANK, 0, { cap: true });
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * TAU;
+      mb.tube([Math.cos(a) * rr, y, Math.sin(a) * rr], [Math.cos(a) * rr, y + fh * 0.75, Math.sin(a) * rr], 0.22, 0.2, 6, TIAN.lacquer, MAT.WOOD);
+      mb.with(M4.chain(M4.translate(Math.cos(a) * rr, y + fh * 0.75 + 0.1, Math.sin(a) * rr), M4.rotY(-a + Math.PI / 2)), () => dougong(mb, 0.9));
+    }
+    // balcony ring and railing
+    mb.tube([0, y + 0.0, 0], [0, y + 0.35, 0], rr + 0.9, rr + 0.9, 18, TIAN.timberWarm, MAT.WOOD, 0, { cap: true });
+    mb.tube([0, y + 1.0, 0], [0, y + 1.1, 0], rr + 0.85, rr + 0.85, 18, TIAN.lacquer, MAT.WOOD);
+    // eave skirt
+    mb.tube([0, y + fh * 0.78, 0], [0, y + fh * 0.98, 0], rr + 2.4, rr * 0.7, 18, TIAN.tile, MAT.ROOF, 0, { rings: 2 });
+    // long silk banners from some storeys
+    if (f > 1 && f < floors - 1) for (let k = 0; k < 2; k++) {
+      if (r() < 0.6) continue;
+      const a = r.range(0.6, 1.8), L = r.range(4, 9);
+      mb.with(M4.chain(M4.translate(Math.cos(a) * (rr + 0.95), y + 0.6, Math.sin(a) * (rr + 0.95)), M4.rotY(-a + Math.PI / 2)), () =>
+        mb.box([0, -L / 2, 0], [r.range(1.4, 2.4), L, 0.05], TIAN.silk, MAT.SILK, 0.6));
+    }
+  }
+}
+
+// A small robed figure for the crowds; some carry paper parasols.
+function robedFigure(mb, seed, o = {}) {
+  const r = rng(seed);
+  const robe = o.robe || r.pick([hex('#efe6d2'), hex('#e6dcc6'), hex('#f4efe4'), hex('#c9b48e'), hex('#5c6c80'), hex('#2a2a30'), hex('#d8c9a8')]);
+  const h = r.range(0.9, 1.1);
+  mb.tube([0, 0, 0], [0, 1.25 * h, 0], r.range(0.26, 0.36), 0.13, 8, robe, MAT.CLOTH, 0.2, { rings: 2 });
+  for (const sx of [-1, 1]) mb.tube([sx * 0.14, 1.15 * h, 0], [sx * 0.22, 0.65 * h, 0.06], 0.07, 0.13, 5, robe, MAT.CLOTH, 0.5);
+  mb.blob([0, 1.4 * h, 0], [0.1, 0.12, 0.1], { col: hex('#e0bfa0'), mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
+  mb.blob([0, 1.5 * h, -0.03], [0.1, 0.09, 0.1], { col: hex('#151316'), mat: MAT.CLOTH, noise: 0, lat: 4, lon: 6 });
+  if (o.parasol ?? r() < 0.25) {
+    const top = [0.18, 1.95 * h, 0.05];
+    mb.tube([0.2, 0.9 * h, 0.1], top, 0.012, 0.012, 3, hex('#5a4630'), MAT.WOOD);
+    mb.tube(V.sub(top, [0, 0.18, 0]), V.add(top, [0, 0.05, 0]), 0.62, 0.03, 12, r.pick([hex('#efe3c4'), hex('#e8d6a8'), hex('#f3eee2')]), MAT.CLOTH, 0, { rings: 1 });
+  }
+}
