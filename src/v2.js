@@ -148,7 +148,9 @@ void main(){
     // ---- level: 1 = split into half-size glyphs, 0 = may merge into a double-size glyph
     float detail = (lmax - lmin) + emax * 0.25;
     float lv = 0.5;
-    if (fine > 0.5) lv = 1.;
+    // flowers stay at full glyph size: they are the bold marks of the scene
+    if (m == M_FLOWER || m == M_LILY) lv = 0.5;
+    else if (fine > 0.5) lv = 1.;
     else if (uAutoFine > 0. && detail * (1. - fogAvg * uFogFine) > uAutoFine) lv = 1.;
     else if (uBigThr > 0. && detail < uBigThr && ((uBigMask >> m) & 1) == 1 && (mats & ~uBigMask) == 0) lv = 0.;
     oA = vec4(lv, detail, 0, 1); oB = vec4(0); oC = vec4(0);
@@ -197,6 +199,8 @@ void main(){
   vec3 markC = uKey < 0.5 ? cL : cD, restC = uKey < 0.5 ? cD : cL;
   vec3 col = mix(mix(avg, front, 0.6), markC, two);
   vec3 bgc = mix(avg, restC, two);
+  bool bloomM = (m == M_FLOWER || m == M_LILY);
+  if (bloomM) { col = front; bgc = mix(avg, front, 0.45); }
   float lumc = lum3(sat(col, uSat));
   int g = 0; // space
   int row = m;
@@ -248,8 +252,8 @@ void main(){
   vec3 fg, bg;
   if (uKey < 0.5) {
     // things that give off light warm their own ground, like a glow sitting right behind them
-    if (lit) bgc = mix(bgc, col, 0.6);
-    bg = mix(uGround, sat(bgc, uGSat) * uGGain, min(1., uGAmt * (lit ? 1.5 : 1.)));
+    if (lit && !bloomM) bgc = mix(bgc, col, 0.6);
+    bg = mix(uGround, sat(bgc, uGSat) * uGGain, min(1., uGAmt * (lit && !bloomM ? 1.5 : (bloomM ? 0.7 : 1.))));
     float bl = lum3(bg);
     vec3 cc = sat(col, uSat);
     fg = cc * uFgGain * (0.55 + 0.45 * smoothstep(0.02, 0.35, lumc));

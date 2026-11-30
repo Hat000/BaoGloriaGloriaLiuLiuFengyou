@@ -31,6 +31,8 @@ SCENES.yin = (() => {
       exposure: 1.8, water: { y: WATER_Y, col: [0.012, 0.03, 0.04] }, dirt: [0.11, 0.1, 0.1],
       flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.03 },
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
+      v2: { key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.5, soft: 0.5, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
+        autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
       fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(lampPos, [0, 0.7, 0]), 1.9]] },
     },
     build() {
@@ -116,21 +118,14 @@ function stageEnv(extra = {}) {
     exposure: 1.9, water: null, dirt: [0.07, 0.07, 0.075],
     flowers: { a: [1.0, 0.07, 0.05], b: [0.85, 0.05, 0.12], density: 0.06 },
     wind: 0.5, bg: 0.45, fg: 1.7, glow: 1.0, vignette: 0.55, rampGamma: 0.8, sat: 0.06, redKeep: 1, pure: true,
+    v2: { key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.5, soft: 0.5, groundSat: 0.06, glyphGain: 1.7, cut: 0.03, contrast: 0.06, ao: 0.45,
+      autoFine: 0.14, jitter: 0.3, halo: 0.3, bloomBg: 0.6, gamma: 0.8 },
   }, extra);
 }
 function stageGround(mb, w = 10, d = 7) {
   mb.terrain((x, z) => (fbm(x * 0.4, z * 0.4) - 0.5) * 0.15 - smoothstep(0, -6, z) * 0.0, -w, w, -d, 3, 0.25,
     (x, z) => V.lerp([0.04, 0.07, 0.06], [0.07, 0.08, 0.06], fbm(x, z)), (x, z) => smoothstep(2.2, 1.2, Math.abs(z + 0.1)), null, () => 0);
 }
-
-// 阴间 through the new renderer, kept beside the original for comparison
-SCENES.yin2 = Object.assign({}, SCENES.yin, {
-  title: '阴间 · 新', subtitle: 'The River of Forgetting · new renderer',
-  env: Object.assign({}, SCENES.yin.env, {
-    v2: { key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.5, soft: 0.5, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
-      autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
-  }),
-});
 
 SCENES.lamp = (() => {
   const views = [0, -Math.PI * 0.25, -Math.PI * 0.5, Math.PI];

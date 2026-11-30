@@ -49,7 +49,7 @@ All of these are opt-in per scene, in `src/scenes.js`.
 ## Current state of each view
 
 - **阴间** (`#yin`): the round-1 look Fengyou loved. It is near black and white, with red spider lilies as the only colour. It is unchanged except that the lamp now uses the fine grid; an image diff against the original shows changes only in the lamp area.
-  - **Do not change 阴间's look without asking.** Every attempt to restyle it looked worse to Fengyou.
+  - **Do not change 阴间's look without asking.** Every attempt to restyle it looked worse to Fengyou, until round 9 (see below).
 - **阳间 at night** (`#yang`): the village lane with warm windows, hatched roofs, brush pines and fireflies. It uses `pure`, a low-softness glow and the fine grid on the person and windows.
 - **阳间 by day** (`#yangday`): the same lane under sun, with `shadowK` so cast shadows read.
   - Fengyou found that "glow behind glyphs" and "glyph brightness" alone can turn this view from day to night.
@@ -84,7 +84,7 @@ All of these are opt-in per scene, in `src/scenes.js`.
 
 ## Round 9: the new renderer (`src/v2.js`)
 
-Opt-in per scene with `env.v2 = { ... }`. The old path is untouched, so `阴间` (`#yin`) is still pixel-for-pixel the original. `?legacy=1` (or the New / Before switch in the tune panel) shows any scene through the old path. `LEGACY=1` does the same for `tools/shoot.mjs`, and `V2=key:value,key:value` overrides look values for quick tests.
+Opt-in per scene with `env.v2 = { ... }`. The old path is untouched and every scene still carries its old settings, so `?legacy=1` (or the New / Before switch in the tune panel) shows any scene through the old path. `LEGACY=1` does the same for `tools/shoot.mjs`, and `V2=key:value,key:value` overrides look values for quick tests.
 
 **The rule: the ground carries the light, the glyph carries colour and detail.** It combines Fengyou's three strategies like this.
 
@@ -101,13 +101,12 @@ Opt-in per scene with `env.v2 = { ... }`. The old path is untouched, so `阴间`
    - Light scenes (`key: 1`): the glyph is ink, the dark group's colour deepened and saturated, a clear step below its ground (`ink`, `contrast`). Depth edges are inked as contour lines (`edge`).
    - Daylight (`shadow`): cells in cast shadow thin out and cool down in dark scenes, and take more ink in light scenes.
 
-State per view: 天间, 阳间 night and day, the person sheet and the pig sheet now use v2. 阴间 keeps the original, with a v2 version beside it as `#yin2` for comparison. The lamp and cast sheets are still on the old path.
+State per view: every view now uses v2. Fengyou compared 阴间 old against new and chose the new renderer with the original's bold red spider lilies, so flowers stay at full glyph size, keep their own colour and sit on a dim red ground. The original 阴间 is still one click away with the Before switch.
 
 Stills and before/after pairs are in the project files under `ascii-lookbook/round9/`.
 
 Open after round 9:
-- Fengyou's verdict on 阴间 old against new (`#yin` against `#yin2`), and on how much light should sit in the ground in 天间.
-- In 阴间 v2 the spider lilies are finer and paler than the bold red glyphs of the original.
+- Fengyou's verdict on how much light should sit in the ground in 天间.
 - The sky marks on the pig sheet are a little busy.
 - Not yet checked in motion with a moving camera. Free glyphs and wind lean are animated, but the grid itself still snaps.
 
