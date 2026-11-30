@@ -111,7 +111,9 @@ class AsciiRenderer {
   ensureGBuffer() {
     const gl = this.gl;
     const W = this.canvas.width, H = this.canvas.height;
-    let cols = Math.ceil(W / this.cellW) + 2, rows = Math.ceil(H / this.cellH) + 2;
+    // a snapping camera slides the grid by up to a cell each way, so it needs a wider margin
+    const pad = this.snap ? 6 : 2;
+    let cols = Math.ceil(W / this.cellW) + pad, rows = Math.ceil(H / this.cellH) + pad;
     const v2 = this.useV2();
     const ss = v2 ? 4 : SS;
     if (v2) { cols += cols & 1; rows += rows & 1; }   // double-size glyphs need an even grid
@@ -138,19 +140,38 @@ class AsciiRenderer {
   loadScene(scene) {
     const gl = this.gl;
     this.scene = scene;
-    const data = scene.build();
-    if (this.vao) { gl.deleteVertexArray(this.vao); gl.deleteBuffer(this.vbo); }
-    this.vao = gl.createVertexArray(); this.vbo = gl.createBuffer();
-    gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    if (this.mesh) this.freeMesh(this.mesh);
+    this.mesh = this.uploadMesh(scene.build());
+    this.vao = this.mesh.vao; this.count = this.mesh.count;
+    this.actors = [];
+  }
+
+  // A mesh on the GPU. Moving things (the player) are their own meshes, drawn with a model matrix.
+  uploadMesh(data, usage) {
+    const gl = this.gl, vao = gl.createVertexArray(), vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW);
     const B = STRIDE * 4;
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, B, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, B, 12);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, B, 36);
     gl.bindVertexArray(null);
-    this.count = data.length / STRIDE;
+    return { vao, vbo, count: data.length / STRIDE };
+  }
+  freeMesh(m) { this.gl.deleteVertexArray(m.vao); this.gl.deleteBuffer(m.vbo); }
+  drawAll(prog) {
+    const gl = this.gl;
+    gl.uniformMatrix4fv(prog.u.uModel, false, M4.ident());
+    gl.bindVertexArray(this.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.count);
+    for (const a of this.actors || []) {
+      if (!a.mesh || a.hidden) continue;
+      gl.uniformMatrix4fv(prog.u.uModel, false, a.model);
+      gl.bindVertexArray(a.mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, a.mesh.count);
+    }
   }
 
   resize(cssW, cssH) {
@@ -165,8 +186,23 @@ class AsciiRenderer {
     const p = c.pitch, y = c.yaw || 0;
     const f = [-Math.sin(y) * Math.cos(p), -Math.sin(p), -Math.cos(y) * Math.cos(p)];
     const D = c.dist || 60;
-    const eye = V.sub(c.target, V.mul(f, D));
-    const view = M4.lookAt(eye, c.target, [0, 1, 0]);
+    let target = c.target;
+    // Snapping camera (game mode): the camera only moves in whole steps of 2 cells across the screen,
+    // so every surface keeps the same glyph from frame to frame instead of shimmering. The remainder
+    // is applied as a pixel shift of the finished image (resid), so the motion itself stays smooth.
+    this.resid = [0, 0]; this.camCell = [0, 0];
+    if (this.snap) {
+      const rt = V.norm(V.cross(f, [0, 1, 0])), up = V.cross(rt, f);
+      const wppF = c.fov ? 2 * D * Math.tan(c.fov / 2) / H : wpp;
+      const S = 2, pr = this.cellW * wppF * S, pu = this.cellH * wppF * S;
+      const tr = V.dot(target, rt), tu = V.dot(target, up);
+      const kr = Math.round(tr / pr), ku = Math.round(tu / pu);
+      target = V.add(target, V.add(V.mul(rt, kr * pr - tr), V.mul(up, ku * pu - tu)));
+      this.resid = [(tr - kr * pr) / wppF, (tu - ku * pu) / wppF];
+      this.camCell = [kr * S, ku * S];
+    }
+    const eye = V.sub(target, V.mul(f, D));
+    const view = M4.lookAt(eye, target, [0, 1, 0]);
     const gw = this.cols * this.cellW, gh = this.rows * this.cellH;
     let proj, near, far;
     if (c.fov) {
@@ -178,7 +214,7 @@ class AsciiRenderer {
       const hw = gw * wpp / 2, hh = gh * wpp / 2;
       proj = M4.ortho(-hw, hw, -hh, hh, near, far);
     }
-    return { eye, f, view, proj, vp: M4.mul(proj, view), near, far, target: c.target };
+    return { eye, f, view, proj, vp: M4.mul(proj, view), near, far, target };
   }
 
   setLightUniforms(u, cam, t, lights) {
@@ -224,10 +260,8 @@ class AsciiRenderer {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.shadowProg.p);
     gl.uniformMatrix4fv(this.shadowProg.u.uVP, false, this.shadowVP);
-    gl.uniformMatrix4fv(this.shadowProg.u.uModel, false, M4.ident());
     gl.uniform1f(this.shadowProg.u.uTime, t); gl.uniform1f(this.shadowProg.u.uWind, e.wind ?? 1);
-    gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.count);
+    this.drawAll(this.shadowProg);
 
     // ---- G-buffer pass ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gb.fb);
@@ -241,7 +275,6 @@ class AsciiRenderer {
     const wp = this.worldProg;
     gl.useProgram(wp.p);
     gl.uniformMatrix4fv(wp.u.uVP, false, cam.vp);
-    gl.uniformMatrix4fv(wp.u.uModel, false, M4.ident());
     gl.uniform1f(wp.u.uWind, e.wind ?? 1);
     gl.uniform1f(wp.u.uAspect, (this.cols * this.cellW) / (this.rows * this.cellH));
     gl.uniform1f(wp.u.uTileFreq, e.tile ?? 4);
@@ -256,8 +289,7 @@ class AsciiRenderer {
     const zf = new Float32Array(32); zones.forEach((z, i) => zf.set(z, i * 4));
     gl.uniform1i(wp.u.uFineN, zones.length); gl.uniform4fv(wp.u.uFineZ, zf);
     this.setLightUniforms(wp.u, cam, t, lights);
-    gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.count);
+    this.drawAll(wp);
 
     // particles
     const parts = sc.particles ? sc.particles(t) : [];
@@ -330,7 +362,8 @@ class AsciiRenderer {
     const y = v[1] * p[0] + v[5] * p[1] + v[9] * p[2] + v[13];
     const w = v[3] * p[0] + v[7] * p[1] + v[11] * p[2] + v[15];
     const gw = this.cols * this.cellW, gh = this.rows * this.cellH;
-    const sx = (x / w) * gw / 2 + this.canvas.width / 2, sy = -(y / w) * gh / 2 + this.canvas.height / 2;
+    const r = this.resid || [0, 0];
+    const sx = (x / w) * gw / 2 + this.canvas.width / 2 - r[0], sy = -(y / w) * gh / 2 + this.canvas.height / 2 + r[1];
     return [sx / this.dpr, sy / this.dpr];
   }
 }

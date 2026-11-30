@@ -15,7 +15,10 @@ SCENES.yin = (() => {
   };
   const WATER_Y = -0.35;
   const lampPos = [1.3, H(1.3, 6.4) + 0.9, 6.4];
-  const flamePos = V.add(lampPos, [0, 0.72, 0.0]);
+  // the player. The game moves hero.p and draws the lamp itself (hero.live); the lookbook leaves it here.
+  const hero = { p: lampPos.slice(), yaw: Math.PI * 0.85, live: false };
+  const flameAt = () => V.add(hero.p, [0, 0.72, 0.0]);
+  const solids = [];
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);
   const boat = [-5.2, WATER_Y, riverZ(-5.2) + 0.3];
@@ -33,7 +36,7 @@ SCENES.yin = (() => {
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
       v2: { autoFine: 0.1, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.3, soft: 1, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
         autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
-      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(lampPos, [0, 0.7, 0]), 1.9]] },
+      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 0.7, 0]), 1.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -42,7 +45,7 @@ SCENES.yin = (() => {
         (x, z) => smoothstep(1.4, 0.6, Math.abs(x)) * smoothstep(5.2, 6.5, Math.abs(z)), // stone path to the bridge
         null,
         (x, z) => smoothstep(5.6, 4.0, riverD(x, z)) * (H(x, z) > WATER_Y + 0.15 ? 1 : 0));
-      void lampPos;
+      solids.length = 0;
       // water
       mb.quad([-24, WATER_Y, 6], [24, WATER_Y, 6], [24, WATER_Y, -6], [-24, WATER_Y, -6], [0, 0, 0], MAT.WATER);
       // paving on the path
@@ -56,13 +59,14 @@ SCENES.yin = (() => {
         mb.box([x + r.range(-0.08, 0.08), H(x, z) + 0.02, z], [0.5, 0.08, 0.45], V.mul(C.stoneDark, r.range(0.7, 1.1)), MAT.STONE);
       }
       mb.with(M4.translate(0, WATER_Y + 0.25, 0), () => archBridge(mb, 11, 2.0, 1.5));
-      lanterns.forEach((p) => mb.with(M4.translate(...p), () => stoneLantern(mb, C.cyanFire, 0.9)));
+      lanterns.forEach((p) => { mb.with(M4.translate(...p), () => stoneLantern(mb, C.cyanFire, 0.9)); solids.push({ x: p[0], z: p[2], r: 0.45 }); });
+      solids.push({ x: -1.8, z: -12.5, r: 0.4 }, { x: 1.8, z: -12.5, r: 0.4 });
       mb.with(M4.translate(0, H(0, -12.5), -12.5), () => gate(mb, 3.6, 3.6, C.lacquer));
       // willows and dead trees
       [[-5.5, -6.2, 1, 3], [5.8, -5.4, 1.1, 5], [-6.8, 5.0, 1.15, 8], [7.4, 4.2, 0.95, 11], [-10, -11, 1.2, 13], [9.5, -12, 1.2, 17]]
-        .forEach(([x, z, s, sd]) => mb.with(M4.translate(x, H(x, z), z), () => willow(mb, sd, s)));
+        .forEach(([x, z, s, sd]) => { mb.with(M4.translate(x, H(x, z), z), () => willow(mb, sd, s)); solids.push({ x, z, r: 0.45 * s }); });
       [[-7.5, 9.5, 21], [8.5, 8.5, 22], [-12, -3, 23], [12, -1, 24], [-3.8, -14.5, 25], [4.2, -15.5, 26]]
-        .forEach(([x, z, sd]) => mb.with(M4.translate(x, H(x, z), z), () => deadTree(mb, sd, 1.1)));
+        .forEach(([x, z, sd]) => { mb.with(M4.translate(x, H(x, z), z), () => deadTree(mb, sd, 1.1)); solids.push({ x, z, r: 0.35 }); });
       // spider lilies near the spirit and along the banks
       [[2.8, 5.0], [0.0, 4.6], [-2.4, 4.4], [3.6, 6.8], [-1.7, 7.2], [5.0, 4.0], [-4.5, 3.8], [2.2, -4.6], [-2.8, -4.3]]
         .forEach(([x, z], i) => mb.with(M4.translate(x, H(x, z), z), () => spiderLilies(mb, 40 + i, 9, 0.55)));
@@ -72,18 +76,20 @@ SCENES.yin = (() => {
         mb.with(M4.chain(M4.translate(0, 0.15, -0.6), M4.rotY(0.6), M4.scale(0.85, 0.85, 0.85)), () => ferryman(mb));
       });
       // the soul-guiding lamp, turned toward the bridge
-      mb.with(M4.chain(M4.translate(...lampPos), M4.rotY(Math.PI * 0.85), M4.rotZ(0.08)), () => soulLamp(mb, { scale: 2.4 }));
+      if (!hero.live) mb.with(M4.chain(M4.translate(...lampPos), M4.rotY(Math.PI * 0.85), M4.rotZ(0.08)), () => soulLamp(mb, { scale: 2.4 }));
       // rocks
       for (let i = 0; i < 26; i++) {
         const x = r.range(-14, 14), z = r.range(-14, 12);
         if (riverD(x, z) < 3 || Math.abs(x) < 1.6) continue;
-        mb.blob([x, H(x, z) - 0.05, z], [r.range(0.2, 0.6), r.range(0.15, 0.4), r.range(0.2, 0.5)], { col: V.mul(C.stoneDark, 0.8), mat: MAT.STONE, seed: i, noise: 0.3, lat: 5, lon: 7 });
+        const rs = [r.range(0.2, 0.6), r.range(0.15, 0.4), r.range(0.2, 0.5)];
+        mb.blob([x, H(x, z) - 0.05, z], rs, { col: V.mul(C.stoneDark, 0.8), mat: MAT.STONE, seed: i, noise: 0.3, lat: 5, lon: 7 });
+        solids.push({ x, z, r: Math.max(rs[0], rs[2]) * 0.8 });
       }
       return mb.build();
     },
     lights(t) {
       const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + 0.15 * Math.sin(t * 7 + p[0])) }));
-      L.push({ p: flamePos, r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23)) });
+      L.push({ p: flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23)) });
       L.push({ p: V.add(boat, [0.4, 2.4, -0.2]), r: 4.0, c: [0.4, 0.9, 1.0] });
       return L;
     },
@@ -101,9 +107,25 @@ SCENES.yin = (() => {
       // soul motes rising from the lamp's vents
       for (let i = 0; i < 10; i++) {
         const life = (t * 0.45 + hash2(i, 9)) % 1;
-        out.push({ p: V.add(flamePos, [Math.sin(i * 3 + t * 0.7) * 0.2 * life, 0.8 + life * 1.4, Math.cos(i * 2.3) * 0.1]), c: V.mul([0.6, 1.0, 1.0], 1.4 * (1 - life)), s: 1, m: MAT.SPARK });
+        out.push({ p: V.add(flameAt(), [Math.sin(i * 3 + t * 0.7) * 0.2 * life, 0.8 + life * 1.4, Math.cos(i * 2.3) * 0.1]), c: V.mul([0.6, 1.0, 1.0], 1.4 * (1 - life)), s: 1, m: MAT.SPARK });
       }
       return out;
+    },
+    // ---- play: where the lamp may go and what it floats over
+    game: {
+      hero, solids, form: 'lamp',
+      camera: { pitch: 0.56, yaw: 0.22, viewH: 10.5, lead: [0, 0, -1.6] },
+      bounds: [-13, 13, -13.6, 12],
+      speed: 3.2, radius: 0.4,
+      // the lamp floats a little above whatever is under it: ground, or the deck of the bridge
+      ground(x, z) {
+        let g = H(x, z);
+        if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) g = Math.max(g, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
+        return g + 0.9;
+      },
+      // the river of forgetting can only be crossed on the bridge
+      blocked(x, z) { return !(Math.abs(x) < 0.85 && Math.abs(z) < 5.5) && H(x, z) < WATER_Y + 0.12; },
+      exits: [{ x: 0, z: -12.6, r: 1.2, to: 'yang', text: '穿过鬼门 · through the gate to 阳间' }],
     },
     labels: [],
   };
@@ -228,6 +250,10 @@ SCENES.yang = (() => {
   const personPos = [laneX(1.6) + 0.15, 0, 1.6];
   personPos[1] = H(personPos[0], personPos[2]);
   const handLantern = V.add(personPos, [-0.8, 1.6, 0.8]);
+  // the player; in the game hero.glow follows the hand lantern
+  const hero = { p: personPos.slice(), yaw: Math.PI * 0.82, live: false, glow: null };
+  const lanternAt = () => hero.glow || handLantern;
+  const solids = [];
   const pinePos = [-12.5, 6.5];
   return {
     title: '阳间', subtitle: 'The Mortal World · the village lane at night',
@@ -242,7 +268,7 @@ SCENES.yang = (() => {
       wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
       v2: { fineMats: ['GRASS', 'ROOF', 'BRUSH', 'LEAF'], autoFine: 0.08, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.006, 0.009, 0.014], groundAmt: 0.3, soft: 1, glyphGain: 1.9, cut: 0.06, contrast: 0.08, ao: 0.45,
         autoFine: 0.14, bigMats: ['VOID'], bigThr: 0.05, jitter: 0.35, halo: 0.3, bloomBg: 0.7, split: 0.06 },
-      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: [[...V.add(personPos, [0, 1.4, 0]), 2.0], [...handLantern, 0.9]] },
+      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 1.4, 0]), 2.0], [...lanternAt(), 0.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -251,6 +277,7 @@ SCENES.yang = (() => {
         (x, z) => smoothstep(1.5, 0.7, laneD(x, z)),
         null, () => 0);
       const r = rng(11);
+      solids.length = 0;
       // flagstones along the lane
       for (let z = 9; z > -11; z -= 0.5) {
         const cx = laneX(z);
@@ -263,18 +290,23 @@ SCENES.yang = (() => {
       houses.forEach((hs) => {
         const [x, z] = hs.p;
         mb.with(M4.chain(M4.translate(x, H(x, z) - 0.1, z), M4.rotY(hs.ry)), () => villageHouse(mb, hs.w, hs.d, hs));
+        solids.push({ x, z, ry: hs.ry, hw: hs.w / 2 + 0.3, hd: hs.d / 2 + 0.3 });
       });
       // dry-stone walls bordering the lane
-      stoneWall(mb, [[2.3, 0, 8.5], [2.6, 0, 5.5], [2.2, 0, 3.2]].map(([x, , z]) => [x, H(x, z), z]), 0.6, 4);
-      stoneWall(mb, [[-2.8, 0, -1.0], [-3.4, 0, -4.0], [-3.0, 0, -7.0]].map(([x, , z]) => [x, H(x, z), z]), 0.6, 8);
+      for (const [w, sd] of [[[[2.3, 8.5], [2.6, 5.5], [2.2, 3.2]], 4], [[[-2.8, -1.0], [-3.4, -4.0], [-3.0, -7.0]], 8]]) {
+        stoneWall(mb, w.map(([x, z]) => [x, H(x, z), z]), 0.6, sd);
+        for (let k = 0; k < w.length - 1; k++) solids.push({ ax: w[k][0], az: w[k][1], bx: w[k + 1][0], bz: w[k + 1][1], r: 0.35 });
+      }
       // the great pine leaning over the lane, and smaller ones behind
       mb.with(M4.chain(M4.translate(pinePos[0], H(...pinePos), pinePos[1]), M4.rotZ(-0.12)), () => brushPine(mb, 31, 1.35));
+      solids.push({ x: pinePos[0], z: pinePos[1], r: 0.6 });
       [[-9.5, -9, 1.1, 33], [12, -3, 1.0, 35], [-14, -2, 1.15, 37], [5.5, -14, 1.2, 39]]
-        .forEach(([x, z, s, sd]) => mb.with(M4.translate(x, H(x, z), z), () => brushPine(mb, sd, s, hex('#3f7f7a'))));
+        .forEach(([x, z, s, sd]) => { mb.with(M4.translate(x, H(x, z), z), () => brushPine(mb, sd, s, hex('#3f7f7a'))); solids.push({ x, z, r: 0.5 * s }); });
       // stone lanterns with warm candlelight along the lane
-      laneLanterns.forEach((p) => mb.with(M4.translate(...p), () => stoneLantern(mb, [1.0, 0.6, 0.25], 0.75)));
+      laneLanterns.forEach((p) => { mb.with(M4.translate(...p), () => stoneLantern(mb, [1.0, 0.6, 0.25], 0.75)); solids.push({ x: p[0], z: p[2], r: 0.4 }); });
       // a well and stacked firewood by the first house
       mb.with(M4.translate(3.4, H(3.4, -2.6), -2.6), () => well(mb));
+      solids.push({ x: 3.4, z: -2.6, r: 0.7 }, { x: 6.6, z: 3.2, r: 0.7 });
       for (let i = 0; i < 5; i++) mb.tube([6.6, H(6.6, 3.2) + 0.12 + i * 0.12, 2.6 + (i % 2) * 0.05], [6.6, H(6.6, 3.2) + 0.12 + i * 0.12, 3.8], 0.07, 0.07, 5, hex('#4a3524'), MAT.WOOD, 0, { cap: true });
       // tall grass tufts in the foreground and around the walls
       for (let i = 0; i < 130; i++) {
@@ -287,7 +319,9 @@ SCENES.yang = (() => {
       for (let i = 0; i < 18; i++) {
         const x = r.range(-12, 12), z = r.range(-10, 10);
         if (laneD(x, z) < 1.8) continue;
-        mb.blob([x, H(x, z) - 0.05, z], [r.range(0.2, 0.5), r.range(0.14, 0.32), r.range(0.2, 0.45)], { col: V.mul(hex('#585c63'), 0.8), mat: MAT.STONE, seed: i, noise: 0.3, lat: 5, lon: 7 });
+        const rs = [r.range(0.2, 0.5), r.range(0.14, 0.32), r.range(0.2, 0.45)];
+        mb.blob([x, H(x, z) - 0.05, z], rs, { col: V.mul(hex('#585c63'), 0.8), mat: MAT.STONE, seed: i, noise: 0.3, lat: 5, lon: 7 });
+        solids.push({ x, z, r: Math.max(rs[0], rs[2]) * 0.8 });
       }
       // a string of paper lanterns between the first house and the pine
       const a = [3.0, H(3, 1.2) + 3.2, 1.2], b = [-2.3, H(-2.3, 1.6) + 3.6, 1.6];
@@ -298,13 +332,13 @@ SCENES.yang = (() => {
         if (i < 6) mb.with(M4.translate(...V.add(p, [0, -0.35, 0])), () => paperLantern(mb, i % 2 ? [1.0, 0.35, 0.15] : [1.0, 0.7, 0.3], 0.55));
       }
       // the player, a person walking up the lane with a hand lantern
-      mb.with(M4.chain(M4.translate(...personPos), M4.rotY(Math.PI * 0.82), M4.scale(1.5, 1.5, 1.5)), () => person(mb, { step: 0.5 }));
+      if (!hero.live) mb.with(M4.chain(M4.translate(...personPos), M4.rotY(Math.PI * 0.82), M4.scale(1.5, 1.5, 1.5)), () => person(mb, { step: 0.5 }));
       return mb.build();
     },
     lights(t) {
       const L = [];
       laneLanterns.forEach((p, i) => L.push({ p: V.add(p, [0, 0.95, 0]), r: 4.5, c: V.mul([1.2, 0.55, 0.2], 1.0 + 0.12 * Math.sin(t * 8 + i * 2)) }));
-      L.push({ p: handLantern, r: 7.5, c: V.mul([1.5, 0.95, 0.5], 1.0 + 0.08 * Math.sin(t * 9) + 0.04 * Math.sin(t * 23)) });
+      L.push({ p: lanternAt(), r: 7.5, c: V.mul([1.5, 0.95, 0.5], 1.0 + 0.08 * Math.sin(t * 9) + 0.04 * Math.sin(t * 23)) });
       houses.slice(0, 4).forEach((hs, i) => {
         const [x, z] = hs.p, f = [Math.sin(hs.ry), 0, Math.cos(hs.ry)];
         L.push({ p: [x + f[0] * (hs.d / 2 + 1.0), H(x, z) + 1.4, z + f[2] * (hs.d / 2 + 1.0)], r: 5.5, c: V.mul([1.1, 0.55, 0.22], 0.9 + 0.05 * Math.sin(t * 3 + i)) });
@@ -322,6 +356,17 @@ SCENES.yang = (() => {
         out.push({ p: [x, H(x, z) + 0.4 + hash2(i, 8) * 1.4 + Math.sin(t + ph) * 0.15, z], c: V.mul([0.75, 1.0, 0.45], 0.15 + 1.1 * k), s: 1, m: MAT.SPARK });
       }
       return out;
+    },
+    game: {
+      hero, solids, form: 'person',
+      camera: { pitch: 0.74, yaw: -0.3, viewH: 11.5, lead: [0, 0, -1.0] },
+      bounds: [-12.5, 12.5, -12, 10],
+      speed: 2.6, radius: 0.35,
+      ground: (x, z) => H(x, z),
+      blocked: () => false,
+      // the lantern on its stick, in the person's own frame (x right, z forward, already scaled)
+      glowLocal: [0.48, 1.58, 1.29],
+      exits: [{ x: laneX(-10.6), z: -10.6, r: 1.1, to: 'tian', text: '登天 · up the lane to 天间' }],
     },
     labels: [],
   };
@@ -357,6 +402,8 @@ SCENES.tian = (() => {
   const topY = stepY(N), topZ = stepZ(N);
   const landing = (i) => i === 22 || i === 44;
   const pigPos = [3.4, 6.2, 4.2];
+  const hero = { p: pigPos.slice(), yaw: -0.55, live: false };
+  const pines = [[-W / 2 - 2.0, 24, 1.2, 61], [W / 2 + 2.6, 36, 1.2, 63], [-W / 2 - 2.4, 46, 1.1, 65]];
   return {
     title: '天间', subtitle: 'The Heavenly Realm · the stair to the hall above the clouds',
     camera: { target: [0.6, 10.5, -14], pitch: -0.14, yaw: -0.08, viewH: 13, fov: 0.95, dist: 25 },
@@ -372,7 +419,7 @@ SCENES.tian = (() => {
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
       strokes: true, pure: true, ink: true, wb: [1, 0.95, 0.88], ground2: [0.06, 0.055, 0.05], glowBg: 1.0, glowLod: 3, bloomBg: 0.6, glow: 0.5,
       inkPaper: 0.7,
-      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: [[...pigPos, 3.0]] },
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: () => [[...hero.p, 3.0]] },
       wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
       voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
       v2: { voidFill: 0.05, contrast: 0.12, deep: 0.15, pack: 1.25, autoFine: 0.06, minTone: 0.2, darkGlow: 0.7, glowLod: 2.5, crisp: 0, key: 2, ground: [0.46, 0.53, 0.64], glyphGain: 1.5, groundAmt: 0.15, soft: 1, groundSat: 1.8, ink: 1.2, paper: 0.8, edge: 0.6, shadow: 1, density: 1.0,
@@ -424,7 +471,7 @@ SCENES.tian = (() => {
         mb.with(M4.chain(M4.translate(x, y, z), M4.scale(s, s, s)), () => pavilion(mb));
       });
       // pines by the stair, to throw dappled shade across the steps
-      [[-W / 2 - 2.0, 24, 1.2, 61], [W / 2 + 2.6, 36, 1.2, 63], [-W / 2 - 2.4, 46, 1.1, 65]].forEach(([x, i, s, sd]) =>
+      pines.forEach(([x, i, s, sd]) =>
         mb.with(M4.translate(x, stepY(i) - 0.4, stepZ(i)), () => brushPine(mb, sd, s, hex('#5d7a5c'))));
       // the crowd of the heavenly court on the steps
       for (let k = 0; k < 64; k++) {
@@ -433,11 +480,11 @@ SCENES.tian = (() => {
         mb.with(M4.chain(M4.translate(x, stepY(i), stepZ(i) - run * 0.3), M4.rotY(r.range(-0.5, 0.5) + (r() < 0.6 ? Math.PI : 0)), M4.scale(1.05, 1.05, 1.05)), () => robedFigure(mb, 300 + k, { parasol: r() < 0.4 }));
       }
       // the player: the flying pig, gliding up beside the stairs
-      mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.55), M4.rotX(0.15), M4.rotZ(0.06), M4.scale(1.3, 1.3, 1.3)), () => flyingPig(mb, { elegant: true }));
+      if (!hero.live) mb.with(M4.chain(M4.translate(...pigPos), M4.rotY(-0.55), M4.rotX(0.15), M4.rotZ(0.06), M4.scale(1.3, 1.3, 1.3)), () => flyingPig(mb, { elegant: true }));
       return mb.build();
     },
     lights(t) {
-      const L = [{ p: V.add(pigPos, [-2.6, 1.6, 2.4]), r: 6, c: [0.5, 0.4, 0.32] }];
+      const L = [{ p: V.add(hero.p, [-2.6, 1.6, 2.4]), r: 6, c: [0.5, 0.4, 0.32] }];
       for (let k = -3; k <= 3; k += 2) L.push({ p: [k * 3.6, topY + 6.6, topZ - 1.6], r: 12, c: V.mul([1.0, 0.62, 0.3], 1.3 + 0.08 * Math.sin(t * 3 + k)) });
       for (let i = 6; i < N; i += 18) for (const sx of [-1, 1]) L.push({ p: [sx * (W / 2 + 0.2), stepY(i) + 1.75, stepZ(i)], r: 5, c: [1.0, 0.6, 0.3] });
       return L.slice(0, 12);
@@ -450,6 +497,18 @@ SCENES.tian = (() => {
         out.push({ p: [x + Math.sin(t * 0.5 + i) * 0.6, 1 + (12 - z * 0.35) * (0.2 + life), z], c: V.mul([1, 0.92, 0.75], 1.3 * Math.sin(life * Math.PI)), s: 1, m: MAT.SPARK });
       }
       return out;
+    },
+    game: {
+      hero, form: 'pig',
+      solids: pines.map(([x, i, s]) => ({ x, z: stepZ(i), r: 0.9 * s })),
+      // a fixed-angle game camera (orthographic, so the world does not swim as it follows the pig)
+      camera: { pitch: 0.42, yaw: -0.08, viewH: 15, lead: [0, 0, -2.2] },
+      bounds: [-14, 16, topZ - 3, 13],
+      speed: 4.2, radius: 0.6,
+      // the pig glides a little above the steps, so it rises as it climbs toward the hall
+      ground: (x, z) => clamp((z0 - z) / run, 0, N) * rise + 2.6 + (z < topZ ? 0.4 : 0),
+      blocked: () => false,
+      exits: [{ x: 0, z: topZ - 2.6, r: 1.6, to: 'yin', text: '归 · back down to 阴间' }],
     },
     labels: [],
   };

@@ -115,7 +115,7 @@ precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
-uniform ivec2 uGridL;
+uniform ivec2 uGridL, uCamC; uniform int uSS;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -163,7 +163,8 @@ void main(){
     return;
   }
 
-  vec2 wc = vec2(ci) + float(uN) * 37.1;
+  // per-cell randomness is keyed to the world, not the screen, so a moving camera does not reshuffle it
+  vec2 wc = vec2(ci + ivec2(uCamC.x, -uCamC.y) * uSS / uN) + float(uN) * 37.1;
   float h = hash12(wc), h2 = hash12(wc + 31.7);
   bool lit = isLit(m);
 
@@ -306,7 +307,7 @@ precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uC0, uA1, uB1, uC1, uA2, uB2, uC2, uAt0, uAt1, uAt2;
 uniform float uSoft, uCrisp, uPack;
-uniform vec2 uRes, uCell, uGrid;
+uniform vec2 uRes, uCell, uGrid, uOff;
 uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
 ${GLSL_NOISE}
@@ -323,7 +324,7 @@ int levelAt(ivec2 ci){
 }
 void main(){
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 c = (p - uRes * 0.5) / uCell + uGrid * 0.5;
+  vec2 c = (p + uOff - uRes * 0.5) / uCell + uGrid * 0.5;
   vec2 suv = vec2(c.x, uGrid.y - c.y) / uGrid;
   if (uRaw > 0.5) { o = vec4(textureLod(uC, suv, 0.).rgb, 1.); return; }
   ivec2 ci = ivec2(floor(c));
@@ -389,14 +390,14 @@ precision highp float;
 layout(location=0) in vec3 aPos;      // world position
 layout(location=1) in vec4 aCol;      // rgb, halo strength
 layout(location=2) in vec4 aGS;       // glyph index, size (cells), rotation, additive
-uniform mat4 uVP; uniform vec2 uRes, uCell, uGrid; uniform sampler2D uD; uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar;
+uniform mat4 uVP; uniform vec2 uRes, uCell, uGrid, uOff; uniform sampler2D uD; uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar;
 out vec2 vUV; out vec4 vCol; flat out float vG; flat out float vAdd;
 void main(){
   vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
   vec4 cp = uVP * vec4(aPos, 1.);
   vec2 ndc = cp.xy / cp.w;
   vec2 gridPx = uGrid * uCell;
-  vec2 px = ndc * gridPx * 0.5;                    // pixels from screen centre, y up
+  vec2 px = ndc * gridPx * 0.5 - uOff * vec2(1, -1); // pixels from screen centre, y up
   vec2 guv = ndc * 0.5 + 0.5;
   vec4 D = texture(uD, guv);
   float sceneD = D.r + D.g / 255.;
@@ -489,6 +490,8 @@ Object.assign(AsciiRenderer.prototype, {
     const bind = common(u);
     bind(4, v.gd, 'uGD');
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
+    const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
+    gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
     gl.uniform1f(u.uCut, o.cut ?? 0.05); gl.uniform1f(u.uAOK, o.ao ?? 0.45); gl.uniform1f(u.uEdgeK, o.edge ?? 0.6);
     gl.uniform1f(u.uShadowK, o.shadow ?? 0); gl.uniform1f(u.uMinTone, o.minTone ?? 0); gl.uniform1f(u.uDeep, o.deep ?? 0); gl.uniform1f(u.uFgGain, o.glyphGain ?? 1.7); gl.uniform1f(u.uInkK, o.ink ?? 0.6);
@@ -516,6 +519,7 @@ Object.assign(AsciiRenderer.prototype, {
     v.at.forEach((tx, i) => b2(14 + i, tx, 'uAt' + i));
     gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
+    gl.uniform2f(u2.uOff, rs[0], -rs[1]);
     gl.uniform1f(u2.uRaw, this.raw ? 1 : 0); gl.uniform1f(u2.uHalo, o.halo ?? 0.25); gl.uniform1f(u2.uGlow, e.glow ?? 1);
     gl.uniform1f(u2.uBloomBg, o.bloomBg ?? 0.6); gl.uniform1f(u2.uVignette, e.vignette ?? 0.45); gl.uniform1f(u2.uSunBloom, o.sunBloom ?? 0);
     gl.uniform1f(u2.uGrain, o.grain ?? 0); gl.uniform1f(u2.uTime, t);
@@ -538,7 +542,7 @@ Object.assign(AsciiRenderer.prototype, {
       gl.useProgram(pp.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, v.sb); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
       gl.uniformMatrix4fv(us.uVP, false, cam.vp);
-      gl.uniform2f(us.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(us.uCell, this.cellW, this.cellH); gl.uniform2f(us.uGrid, this.cols, this.rows);
+      gl.uniform2f(us.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(us.uCell, this.cellW, this.cellH); gl.uniform2f(us.uGrid, this.cols, this.rows); gl.uniform2f(us.uOff, rs[0], -rs[1]);
       gl.uniform3fv(us.uCamPos, cam.eye); gl.uniform3fv(us.uCamFwd, cam.f); gl.uniform1f(us.uNear, cam.near); gl.uniform1f(us.uFar, cam.far);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.gb.tex[1]); gl.uniform1i(us.uD, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, v.at[1]); gl.uniform1i(us.uAt, 1);
