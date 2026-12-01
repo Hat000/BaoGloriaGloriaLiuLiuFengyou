@@ -181,3 +181,12 @@ Fengyou's feedback on round 2: it was laggier, and not as detailed as the refere
 - **Hero detail.** Where the player covers a cell, it is drawn with quarter-size glyphs (a fourth cell pass). `?noquarter` turns it off.
 - **Glow.** In the game, ground wash, background bloom, halos and env glow are scaled to about 35% (`?glow=0..1`). The lookbook is unchanged.
 - Jitter test: 阴间 0.035 mean change per frame beyond the pan.
+
+## Round 4 of the playable: glyphs that follow form
+
+Fengyou on round 3: the quarter-size glyphs on the character were too much detail and read as pixels, not ASCII ("align the ascii with the frequency of details"); the grass needed more high-frequency detail; the person's animation looked odd. In the reference, the lines on the character's clothes run parallel with the glyphs, which are off the grid, so they form clean curves.
+
+- **Surface glyphs** (`env.v2.heroSurf`, `?nosurf` for the grid): the player is drawn in half-size glyphs laid on its own surface. Rows are cuts of the mesh by evenly spaced planes (horizontal on its sides, depth planes on its tops); along each row a glyph sits wherever the row crosses a lattice plane fixed in the mesh's own space, so the glyphs stay put on the body as it moves. Each glyph takes its colour and depth from the G-buffer, so it is lit like the world and hidden by whatever is nearer. Spacing is set in screen cells, and the points are rebuilt when the window changes size. Skin, eyes and highlights get finer rows (0.6×), so the detail follows the frequency of the form. The grid leaves the player's cells empty. Mesh normals are not reliably outward (blobs point in), so visibility uses depth only.
+- **Grass:** each line cell throws two blades of different length, lean and shade, reaching two rows up and down (the composite now looks at 3×5 neighbours, but only for lines in the outer rows). Fewer cells fall back to flecks, and blade hashes are keyed to the world.
+- **Walk:** the person was tipping forward about 17° while walking, because it shared `st.lean` with the floating forms. It now has its own lean. The gait meshes have a hip swing, a knee bend on the forward swing (so the foot lifts), a shoulder turn, and the body sits on the lowest foot, which gives the rise and fall.
+- Jitter: 阴间 0.036, 阳间 0.040. Swiftshader: 阳间 1029 ms per frame, against 910 with `?nosurf&nolines`.

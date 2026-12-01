@@ -141,7 +141,7 @@ class AsciiRenderer {
     const gl = this.gl;
     this.scene = scene;
     if (this.mesh) this.freeMesh(this.mesh);
-    this.mesh = this.uploadMesh(scene.build());
+    this.mesh = this.uploadMesh(scene.build()); this.mesh.data = null;   // only actors keep their vertex data
     this.vao = this.mesh.vao; this.count = this.mesh.count;
     this.actors = [];
   }
@@ -158,9 +158,9 @@ class AsciiRenderer {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, B, 36);
     gl.bindVertexArray(null);
-    return { vao, vbo, count: data.length / STRIDE };
+    return { vao, vbo, count: data.length / STRIDE, data };
   }
-  freeMesh(m) { this.gl.deleteVertexArray(m.vao); this.gl.deleteBuffer(m.vbo); }
+  freeMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); if (m.surfVbo) { gl.deleteBuffer(m.surfVbo); gl.deleteVertexArray(m.surfVao); } }
   drawAll(prog) {
     const gl = this.gl;
     gl.uniformMatrix4fv(prog.u.uModel, false, M4.ident());

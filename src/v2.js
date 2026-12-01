@@ -116,7 +116,7 @@ ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
-uniform float uFill, uFloor, uHero, uQuarter, uLines;
+uniform float uFill, uFloor, uHero, uQuarter, uLines, uHeroSurf;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -177,6 +177,8 @@ void main(){
     return;
   }
 
+  // the player is drawn by its own surface glyphs (V2_SURF): the grid leaves its cells empty
+  if (uHeroSurf > 0.5 && heroN > 4.5) { oA = vec4(0); oB = vec4(0.5, 0.5, 0., 1.); oC = vec4(0); return; }
   // per-cell randomness is keyed to the world, not the screen, so a moving camera does not reshuffle it
   vec2 wc = vec2(ci + ivec2(uCamC.x, -uCamC.y) * uSS / uN) + float(uN) * 37.1;
   float h = hash12(wc), h2 = hash12(wc + 31.7);
@@ -247,8 +249,8 @@ void main(){
     // free line strokes (codes 200+: a thin line at one of 32 angles, longer than the cell) draw blades and needles
     // each blade leans its own way, and some cells keep only a fleck, so blades stand apart on the dark
     int ln = 200 + int(fract((th + (h - 0.5) * 0.9) / 3.14159265) * 32.) % 32;
-    if (h2 > 0.7) ln = ch(int[4](39, 44, 96, 46)[int(h * 3.99)]);
-    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? (uLines > 0.5 ? ln : sg) : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
+    if (h2 > (uLines > 0.5 ? 0.88 : 0.7)) ln = ch(int[4](39, 44, 96, 46)[int(h * 3.99)]);
+    if (m == M_GRASS) { g = (line || uLines > 0.5) && tavg > 0.03 + 0.05 * h ? (uLines > 0.5 ? ln : sg) : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
     else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.03 ? ch(int[4](46, 58, 39, 45)[int(h2 * 3.99)]) : 0); fixedPick = true; }
     else if (m == M_BRUSH) { g = line ? (uLines > 0.5 ? ln : sg) : 0; fixedPick = true; }
     else if (line && tmax - tavg < 0.2) { g = sg; fixedPick = true; }
@@ -371,7 +373,7 @@ precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uA1, uB1, uA2, uB2, uA3, uB3, uAt0, uAt1, uAt2, uWash0, uWash1;
 uniform float uSoft, uCrisp, uPack, uRim, uLineLen;
-uniform vec2 uRes, uCell, uGrid, uOff;
+uniform vec2 uRes, uCell, uGrid, uOff, uCamCw;
 uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
 ${GLSL_NOISE}
@@ -392,8 +394,10 @@ void main(){
   vec2 cl = c * sc; ivec2 idx = ivec2(floor(cl));
   ivec2 gl = ivec2(uGrid * sc);
   float a = 0., halo = 0.; vec3 fg = vec3(0), hcol = vec3(0); float litK = 0.;
-  for (int k = 0; k < 9; k++) {
-    ivec2 n = idx + ivec2(k % 3 - 1, k / 3 - 1);
+  // 3 x 5 neighbours: glyphs reach one cell around; blades (lines) reach two rows up and down
+  for (int k = 0; k < 15; k++) {
+    ivec2 n = idx + ivec2(k % 3 - 1, k / 3 - 2);
+    bool far_ = k < 3 || k >= 12;
     if (n.x < 0 || n.y < 0 || n.x >= gl.x || n.y >= gl.y) continue;
     ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : (L == 2 ? n / 2 : n / 4));
     if (levelAt(nb) != L) continue;
@@ -403,19 +407,29 @@ void main(){
     else if (L == 2) { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
     else { A = texelFetch(uA3, n, 0); B = texelFetch(uB3, n, 0); }
     int g = int(A.a * 255. + 0.5);
-    if (g == 0) continue;
+    if (g == 0 || (far_ && g < 200)) continue;
     vec2 off = (B.rg - 0.5) * 2.;
     vec2 cs = uCell / sc;
     if (g >= 200) {
-      // a free line stroke: thin, longer than its cell, at its own angle (grass blades, pine needles)
-      float th = float(g - 200) / 32. * 3.14159265;
-      vec2 d = vec2(cos(th), -sin(th));
-      vec2 q = (cl - (vec2(n) + off) - 0.5) * cs;
-      float hl = cs.y * (0.55 + 0.35 * hash12(vec2(n) * 1.7 + 3.1)) * uLineLen;
-      float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
-      float w = max(0.45, cs.x * 0.07);
-      float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.75 + 0.25 * (1. - abs(t) / hl));
-      if (sa > a) { a = sa; fg = A.rgb; }
+      // free line strokes: thin, longer than their cell, each at its own angle (grass blades, pine needles).
+      // Each cell throws two blades of different length, lean and shade, so a field is a dense tangle.
+      float th0 = float(g - 200) / 32. * 3.14159265;
+      vec2 nw = vec2(n) + uCamCw * sc;                       // world-keyed, so blades keep still as the view moves
+      for (int b = 0; b < 2; b++) {
+        float hb = hash12(nw * 1.7 + 3.1 + float(b) * 17.3), hc = hash12(nw * 2.3 + 9.7 + float(b) * 5.1);
+        float th = th0 + (b == 0 ? 0. : (hb - 0.5) * 0.7);
+        vec2 d = vec2(cos(th), -sin(th));
+        vec2 q = (cl - (vec2(n) + off) - 0.5 - (b == 0 ? vec2(0) : vec2(hc - 0.5, hb - 0.5) * 0.8)) * cs;
+        float hl = cs.y * (b == 0 ? 0.7 + 0.8 * hb : 0.45 + 0.6 * hc) * uLineLen;
+        float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
+        float w = max(0.42, cs.x * 0.065);
+        // blades thin and fade toward their tips
+        float tip = 1. - abs(t) / hl;
+        float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.55 + 0.45 * tip);
+        vec3 bc = pow(A.rgb, vec3(0.85)) * (b == 0 ? 1.0 + 0.4 * hc : 0.7 + 0.35 * hb);   // thin lines carry more light
+        bc = mix(bc, bc.gbr * vec3(0.9, 1.05, 0.8), (b == 1 && hc > 0.75) ? 0.35 : 0.);   // now and then a blade of another green
+        if (sa > a) { a = sa; fg = bc; }
+      }
       continue;
     }
     // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
@@ -501,6 +515,106 @@ void main(){
   else o = vec4(vCol.rgb * a * vCol.a, a * vCol.a);             // ink: covers
 }`;
 
+// Surface glyphs: the player is drawn in small glyphs that sit on its own surface, laid out in rows that
+// follow its form (rings around the body, lines along a sleeve), so the glyph rows curve with the clothes
+// instead of snapping to the screen grid. Each glyph takes the lit colour and depth from the G-buffer, so it
+// is shaded like the rest of the world and hidden by anything in front of it (including the player's own arm).
+const V2_SURF_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;      // local position on the mesh
+layout(location=1) in vec3 aNor;
+layout(location=2) in vec2 aH;        // per-glyph hash, glyph scale (finer on faces and hands)
+uniform mat4 uVP, uModel; uniform vec2 uRes, uCell, uGrid, uOff, uGlyphPx; uniform sampler2D uD, uC, uS;
+uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar, uTol, uGain, uInk, uLift;
+out vec2 vUV; out vec3 vCol; flat out float vG;
+float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main(){
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+  vec3 wp = (uModel * vec4(aPos, 1.)).xyz;
+  vec3 n = normalize(mat3(uModel) * aNor);
+  vec4 cp = uVP * vec4(wp, 1.);
+  vec2 ndc = cp.xy / cp.w;
+  vec2 px = ndc * uGrid * uCell * 0.5 - uOff * vec2(1, -1);
+  vec2 guv = ndc * 0.5 + 0.5;
+  vec4 D = texture(uD, guv);
+  float sceneD = D.r + D.g / 255.;
+  float myD = clamp((dot(wp - uCamPos, uCamFwd) - uNear) / (uFar - uNear), 0., 1.);
+  // visible if it is the nearest surface at its spot (mesh normals are not reliably outward, so no facing test)
+  bool vis = myD <= sceneD + uTol && texture(uS, guv).w > 0.9;
+  // lift the lit colour: a small glyph covers little of its spot, so it has to carry more light than the
+  // surface itself (a gamma lift keeps the dark side readable without flattening the light side)
+  vec3 c0 = texture(uC, guv).rgb;
+  vec3 c = pow(max(c0, vec3(0.)), vec3(uLift)) * uGain;
+  c = max(mix(vec3(lum(c)), c, 1.45), vec3(0.));          // and keep its colour: the lift alone greys it
+  float L = lum(c), h = aH.x;
+  // the glyph follows the tone: dots in the dark, dashes in the mids, rings and bars in the light
+  int g;
+  if (L < 0.14) g = h < 0.7 ? 46 : 44;                  // . ,
+  else if (L < 0.3) g = h < 0.75 ? 45 : 46;             // - .
+  else if (L < 0.5) g = h < 0.5 ? 61 : 45;              // = -
+  else g = h < 0.8 ? 61 : 45;                           // = -
+  vec3 cs = mix(vec3(lum(c0)), c0, 1.6);
+  // on a light ground the form is drawn by its edges: glyphs darken where the surface turns away
+  float fc = abs(dot(n, -uCamFwd));
+  vec3 ink = clamp(cs * mix(0.55, 0.95, smoothstep(0.1, 0.5, fc)), 0., 1.);
+  if (uInk > 0.5 && fc < 0.3) g = h < 0.5 ? 61 : 111;
+  vCol = uInk > 0.5 ? ink : min(c, vec3(1.));
+  gl_Position = vec4((px + q * uGlyphPx * 0.5 * max(aH.y, 0.75)) / (uRes * 0.5), 0., vis && cp.w > 0. ? 1. : -1.);
+  vUV = q; vG = float(g - 32);
+}`;
+const V2_SURF_FS = `#version 300 es
+precision highp float;
+in vec2 vUV; in vec3 vCol; flat in float vG;
+uniform sampler2D uAt;
+out vec4 o;
+void main(){
+  vec2 lf = vec2(vUV.x, -vUV.y) * 0.5 + 0.5;
+  int g = int(vG + .5);
+  vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + clamp(lf, 0.04, 0.96)) / vec2(${V2_COLS}., ${V2_ROWS}.);
+  float a = texture(uAt, uv).r;
+  if (a < 0.02) discard;
+  o = vec4(vCol * a, a);
+}`;
+
+// Lay glyph spots on a mesh: rows are cuts by evenly spaced planes (horizontal planes on the sides of a
+// shape, depth planes on its top), and along each row a spot sits wherever the row crosses a vertical
+// lattice plane. The lattice is fixed in the mesh's own space, so the spots stay put on the body as it moves.
+function surfacePoints(data, dy, dz, dx) {
+  const out = [], S = STRIDE;
+  const P = (i) => [data[i * S], data[i * S + 1], data[i * S + 2]];
+  for (let t = 0; t + 2 < data.length / S; t += 3) {
+    const v = [P(t), P(t + 1), P(t + 2)], n = [data[t * S + 3], data[t * S + 4], data[t * S + 5]];
+    const top = Math.abs(n[1]) > 0.72;
+    // the glyphs follow the frequency of the detail: faces, hands and eyes get finer, smaller rows
+    const mat = Math.round(data[t * S + 9]), fine = (mat === MAT.SKIN || mat === MAT.EYE || mat === MAT.SPARK) ? 0.6 : 1;
+    const ra = top ? 2 : 1, step = (top ? dz : dy) * fine;      // row planes: depth on tops, height on sides
+    // along the row, cut by x planes or z planes, whichever the row runs along more
+    const ca = top ? 0 : (Math.abs(n[2]) > Math.abs(n[0]) ? 0 : 2);
+    const a = v.map((p) => p[ra] / step);
+    const lo = Math.ceil(Math.min(...a)), hi = Math.floor(Math.max(...a));
+    for (let k = lo; k <= hi; k++) {
+      const seg = [];
+      for (let e = 0; e < 3; e++) {
+        const p = v[e], q = v[(e + 1) % 3], ap = a[e], aq = a[(e + 1) % 3];
+        if ((ap - k) * (aq - k) > 0 || ap === aq) continue;
+        const f = (k - ap) / (aq - ap);
+        seg.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f]);
+      }
+      if (seg.length < 2) continue;
+      const [s0, s1] = seg;
+      const off = (k & 1) * 0.5;                                  // alternate rows interleave
+      const cx = dx * fine, c0 = s0[ca] / cx - off, c1 = s1[ca] / cx - off;
+      if (c0 === c1) continue;
+      for (let j = Math.ceil(Math.min(c0, c1)); j <= Math.floor(Math.max(c0, c1)); j++) {
+        const f = (j - c0) / (c1 - c0);
+        const h = (Math.sin(j * 12.9898 + k * 78.233) * 43758.5453) % 1;
+        out.push(s0[0] + (s1[0] - s0[0]) * f, s0[1] + (s1[1] - s0[1]) * f, s0[2] + (s1[2] - s0[2]) * f, n[0], n[1], n[2], Math.abs(h), fine);
+      }
+    }
+  }
+  return new Float32Array(out);
+}
+
 Object.assign(AsciiRenderer.prototype, {
   v2Init() {
     const gl = this.gl;
@@ -524,8 +638,51 @@ Object.assign(AsciiRenderer.prototype, {
     gl.bindVertexArray(null);
     this.v2 = {
       at: at.map(mkTex), gd: gdT, cell: this.program(QUAD_VS, V2_CELL_FS), comp: this.program(QUAD_VS, V2_COMP_FS), resolve: this.program(QUAD_VS, V2_RESOLVE_FS), washP: this.program(QUAD_VS, V2_WASH_FS),
-      sprite: this.program(V2_SPRITE_VS, V2_SPRITE_FS), sb, sv, rt: null,
+      sprite: this.program(V2_SPRITE_VS, V2_SPRITE_FS), sb, sv, rt: null, surf: this.program(V2_SURF_VS, V2_SURF_FS),
     };
+  },
+  drawSurfaceGlyphs(cam, o, rs) {
+    const gl = this.gl, v = this.v2, c = this.scene.camera;
+    const wpp = c.viewH / this.canvas.height;                     // world units per device pixel
+    const sp = o.surfPitch || ((o.key ?? 0) > 0.5 ? [0.5, 0.42] : [0.62, 0.48]);                          // spacing in cells: row, along the row
+    const rowPx = this.cellH * sp[0], colPx = this.cellW * sp[1];
+    const pitch = c.pitch || 0.7;
+    const dy = rowPx * wpp / Math.max(0.3, Math.cos(pitch)), dz = rowPx * wpp / Math.max(0.3, Math.sin(pitch)), dx = colPx * wpp;
+    const key = [dy, dz, dx].map((x) => x.toFixed(4)).join();
+    const pp = v.surf, u = pp.u;
+    let used = false;
+    for (const a of this.actors || []) {
+      if (!a.hero || !a.mesh || a.hidden || !a.mesh.data) continue;
+      const m = a.mesh;
+      if (m.surfKey !== key) {
+        const pts = surfacePoints(m.data, dy, dz, dx);
+        if (!m.surfVbo) { m.surfVbo = gl.createBuffer(); m.surfVao = gl.createVertexArray(); }
+        gl.bindVertexArray(m.surfVao); gl.bindBuffer(gl.ARRAY_BUFFER, m.surfVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+        [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([i, nn, off]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, nn, gl.FLOAT, false, 32, off); gl.vertexAttribDivisor(i, 1); });
+        gl.bindVertexArray(null);
+        m.surfN = pts.length / 8; m.surfKey = key;
+      }
+      if (!used) {
+        used = true;
+        gl.useProgram(pp.p);
+        gl.uniformMatrix4fv(u.uVP, false, cam.vp);
+        gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u.uCell, this.cellW, this.cellH); gl.uniform2f(u.uGrid, this.cols, this.rows); gl.uniform2f(u.uOff, rs[0], -rs[1]);
+        const gs = o.surfGlyph || [0.58, 0.58];
+        gl.uniform2f(u.uGlyphPx, this.cellW * gs[1], this.cellH * gs[0]);
+        gl.uniform3fv(u.uCamPos, cam.eye); gl.uniform3fv(u.uCamFwd, cam.f); gl.uniform1f(u.uNear, cam.near); gl.uniform1f(u.uFar, cam.far);
+        gl.uniform1f(u.uTol, (o.surfTol ?? 0.07) / (cam.far - cam.near));
+        const light = (o.key ?? 0) > 0.5;   // on 天间's light ground the glyphs keep their own colour, saturated, not lifted
+        gl.uniform1f(u.uGain, o.surfGain ?? (light ? 1.0 : 1.5)); gl.uniform1f(u.uLift, o.surfLift ?? (light ? 1.0 : 0.42)); gl.uniform1f(u.uInk, light ? 1 : 0);
+        const bt = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
+        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt');
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      gl.uniformMatrix4fv(u.uModel, false, a.model);
+      gl.bindVertexArray(m.surfVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m.surfN);
+    }
+    if (used) { gl.disable(gl.BLEND); gl.bindVertexArray(null); }
   },
   v2Targets() {
     const gl = this.gl, v = this.v2, key = this.cols + 'x' + this.rows;
@@ -569,6 +726,7 @@ Object.assign(AsciiRenderer.prototype, {
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
     const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
     gl.uniform1f(u.uQuarter, o.quarter ? 1 : 0); gl.uniform1f(u.uLines, o.lines ? 1 : 0);
+    gl.uniform1f(u.uHeroSurf, o.heroSurf ? 1 : 0);
     gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
@@ -615,7 +773,7 @@ Object.assign(AsciiRenderer.prototype, {
     v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
     v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
     b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
-    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1);
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
     gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);
@@ -623,6 +781,8 @@ Object.assign(AsciiRenderer.prototype, {
     gl.uniform1f(u2.uBloomBg, o.bloomBg ?? 0.6); gl.uniform1f(u2.uVignette, e.vignette ?? 0.45); gl.uniform1f(u2.uSunBloom, o.sunBloom ?? 0);
     gl.uniform1f(u2.uGrain, o.grain ?? 0); gl.uniform1f(u2.uTime, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // ---- the player's surface glyphs
+    if (o.heroSurf && !this.raw) this.drawSurfaceGlyphs(cam, o, rs);
     // ---- free glyphs
     let sp = this.scene.sprites && !this.raw ? this.scene.sprites(t) : [];
     if (!this.raw && this.v2Parts) {

@@ -203,11 +203,33 @@ function person(mb, o = {}) {
   // head turn (radians), stride length scale
   const arm = o.arm || 0, lsw = o.lanternSwing || 0, head = o.head || 0, stride = o.stride ?? 1;
   // legs + shoes
-  for (const sx of [-1, 1]) {
+  if (o.walk !== undefined) {
+    // a real gait (the game): each leg swings from the hip and bends at the knee while it travels forward,
+    // so the swinging foot lifts off the ground; the body sits on whichever foot is lowest, which gives
+    // the natural rise and fall of a walk
+    const legs = [-1, 1].map((sx) => {
+      const ph = o.walk + (sx > 0 ? Math.PI : 0);
+      const a = Math.sin(ph) * 0.33 * stride, k = Math.max(0, Math.cos(ph)) * (0.55 + 0.45 * stride) + 0.06;
+      const hip = [sx * 0.1, 0.82, 0], T = 0.38;
+      const knee = [sx * 0.105, hip[1] - T * Math.cos(a), T * Math.sin(a)];
+      const foot = [sx * 0.11, knee[1] - T * Math.cos(a - k), knee[2] + T * Math.sin(a - k)];
+      return { sx, hip, knee, foot, a, k };
+    });
+    const drop = Math.min(...legs.map((l) => l.foot[1])) - 0.08;
+    mb.push(M4.translate(0, -drop, 0));
+    for (const l of legs) {
+      mb.tube(l.hip, l.knee, 0.1, 0.085, 7, PERSON.trousers, MAT.CLOTH, 0.1);
+      mb.tube(l.knee, l.foot, 0.085, 0.075, 7, PERSON.trousers, MAT.CLOTH, 0.1);
+      mb.with(M4.chain(M4.translate(l.foot[0], l.foot[1] - 0.03, l.foot[2]), M4.rotX(-(l.a - l.k) * 0.6)), () =>
+        mb.blob([0, 0, 0.05], [0.07, 0.05, 0.12], { col: PERSON.shoe, mat: MAT.CLOTH, noise: 0, lat: 4, lon: 6 }));
+    }
+  } else for (const sx of [-1, 1]) {
     const sw = step * sx * 0.18 * stride;
     mb.tube([sx * 0.1, 0.82, 0], [sx * 0.11, 0.08, sw], 0.1, 0.075, 7, PERSON.trousers, MAT.CLOTH, 0.1);
     mb.blob([sx * 0.11, 0.05, sw + 0.05], [0.07, 0.05, 0.12], { col: PERSON.shoe, mat: MAT.CLOTH, noise: 0, lat: 4, lon: 6 });
   }
+  // the upper body turns a little against the stride
+  if (o.walk !== undefined) mb.push(M4.chain(M4.translate(0, 0.9, 0), M4.rotY(Math.sin(o.walk) * 0.1 * stride), M4.translate(0, -0.9, 0)));
   // jacket (褂) with flared hem, crossed collar, sash
   mb.tube([0, 0.62, 0], [0, 0.95, 0], 0.27, 0.2, 12, PERSON.jacket, MAT.CLOTH, (p) => clamp(1.0 - p[1], 0, 0.4), { rings: 2 });
   mb.tube([0, 0.95, 0], [0, 1.38, 0], 0.2, 0.2, 12, PERSON.jacket, MAT.CLOTH, 0, { rings: 2 });
@@ -256,6 +278,7 @@ function person(mb, o = {}) {
   mb.tube([0.0, 1.84, -0.08], [0.06, 1.62, -0.2], 0.025, 0.015, 3, PAL.red, MAT.CLOTH, 0.9);
   mb.tube([0.0, 1.84, -0.08], [-0.05, 1.58, -0.17], 0.025, 0.015, 3, PAL.red, MAT.CLOTH, 0.9);
   mb.pop();
+  if (o.walk !== undefined) { mb.pop(); mb.pop(); }
 }
 
 // 天间 form: the flying pig (天蓬). Just the pig, and a cute one: a round body, a big head,

@@ -25,11 +25,12 @@ function heroMeshes(R, form) {
     out.blink = sc((mb) => soulLamp(mb, { eyes: 'closed' }));
   } else if (form === 'person') {
     const N = 16;
-    const cyc = (f) => Array.from({ length: N }, (_, i) => sc((mb) => person(mb, f(Math.sin((i / N) * TAU), Math.cos((i / N) * TAU)))));
-    // walk: legs and the free arm swing against each other, the lantern rocks on its stick
-    out.walk = cyc((s, c) => ({ step: s, arm: s * 0.8, lanternSwing: -c * 0.12 }));
-    // run: longer stride, bigger arm swing, the lantern streams back and bounces
-    out.run = cyc((s, c) => ({ step: s, stride: 1.6, arm: s * 1.5, lanternSwing: -0.35 - c * 0.18 }));
+    const cyc = (f) => Array.from({ length: N }, (_, i) => { const w = (i / N) * TAU; return sc((mb) => person(mb, f(w, Math.sin(w), Math.cos(w)))); });
+    // walk: hips swing, knees bend on the forward swing so the feet lift, the free arm swings against the
+    // legs, the shoulders turn against the hips, and the lantern rocks on its stick
+    out.walk = cyc((w, s, c) => ({ walk: w, arm: -s * 0.75, lanternSwing: c * 0.1 }));
+    // run: longer stride and higher knees, a big arm swing, the lantern streams back and bounces
+    out.run = cyc((w, s, c) => ({ walk: w, stride: 1.5, arm: -s * 1.4, lanternSwing: -0.35 + Math.cos(2 * w) * 0.12 }));
     // idle: a slow loop of breathing, the lantern drifting, and a look to each side
     out.idle = Array.from({ length: 24 }, (_, i) => {
       const a = (i / 24) * TAU;
@@ -130,7 +131,9 @@ function pushOut(x, z, rad, solids) {
       // sharper contours on the player in the dark worlds (on 天间's toned ground they thin the pig out)
       sc.env.v2.heroDetail = params.has('nodetail') || (sc.env.v2.key || 0) > 0.5 ? 0 : 1;
       // the player is drawn in quarter-size glyphs; grass and needles become free line strokes
-      sc.env.v2.quarter = !params.has('noquarter');
+      // the player is drawn in surface glyphs: rows of small glyphs that follow its form (?nosurf for the grid)
+      sc.env.v2.heroSurf = !params.has('nosurf');
+      sc.env.v2.quarter = params.has('quarter');
       sc.env.v2.lines = !params.has('nolines');
       if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
       // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
@@ -252,7 +255,7 @@ function pushOut(x, z, rad, solids) {
       if (moving) {
         const set = run ? meshes.run : meshes.walk;
         actor.mesh = set[Math.floor(ph * 16) % 16];
-        bounce = Math.abs(Math.sin(ph * TAU)) * (run ? 0.09 : 0.045);
+        bounce = 0;   // the gait meshes rise and fall on their own (the body sits on the lowest foot)
         lean = run ? 0.16 : 0.05;
         roll = Math.sin(ph * TAU) * (run ? 0.03 : 0.015);
       } else {
@@ -261,8 +264,9 @@ function pushOut(x, z, rad, solids) {
         bounce = Math.sin(t * 1.6) * 0.008;
         lean = 0;
       }
-      st.lean += (lean - st.lean) * (1 - Math.exp(-6 * dt));
-      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.lean - aF * 0.004));
+      // its own lean (st.lean is the speed-driven lean of the floating forms; reusing it tipped the walker ~17°)
+      st.plean = (st.plean || 0) + (lean - (st.plean || 0)) * (1 - Math.exp(-6 * dt));
+      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.plean - aF * 0.004));
       glowLocal = G.glowLocal;
     } else {
       // the pig bobs on its cloud and paddles slowly; when it flies the legs paddle hard, the ears blow
