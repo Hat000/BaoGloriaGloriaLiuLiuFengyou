@@ -171,3 +171,13 @@ The camera moves only in whole steps of 2 cells across the screen, so every surf
   - Lamp: 25 tassel poses driven by a damped pendulum on the lamp's acceleration, a blink every few seconds, a quicker bob while moving, and a slow look-around after standing still.
   - Person: 16-frame walk and run cycles (Shift) on distance travelled, so feet don't slide. The free arm swings, the lantern rocks or streams back, and the body leans and rolls when running. A 7-second idle loop breathes, lets the lantern drift and looks to each side.
   - Pig: 12-frame paddle cycles, soft while drifting (ears flopped forward, tail wagging) and hard while flying (ears blown back). It banks into turns and rears slightly when it stops.
+
+## Round 3 of the playable: speed, dense strokes, quiet glow
+
+Fengyou's feedback on round 2: it was laggier, and not as detailed as the reference, where the grass is almost all ASCII strokes and the character is drawn in tiny dense glyphs. The glow should be only a quiet cheat.
+
+- **Speed.** 8×8 sampling per cell was the lag, so the game is back to 4×4. The cell passes now skip cells their glyph size will never be used for. The composite reads one resolved level per cell instead of recomputing it for each neighbour, and the background and glow are computed once in a half-cell "wash" pass instead of about 24 samples per pixel. In swiftshader that is about 770 ms a frame against round 1's 815 to 887.
+- **Line strokes.** Grass and brush cells can draw a free line segment (glyph codes 200 to 231 encode 32 angles) along the stroke direction, so fields read as long, thin, coloured blades. `?nolines` turns it off.
+- **Hero detail.** Where the player covers a cell, it is drawn with quarter-size glyphs (a fourth cell pass). `?noquarter` turns it off.
+- **Glow.** In the game, ground wash, background bloom, halos and env glow are scaled to about 35% (`?glow=0..1`). The lookbook is unchanged.
+- Jitter test: 阴间 0.035 mean change per frame beyond the pan.

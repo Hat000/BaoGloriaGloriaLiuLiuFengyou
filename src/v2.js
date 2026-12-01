@@ -116,7 +116,7 @@ ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
-uniform float uFill, uFloor, uHero;
+uniform float uFill, uFloor, uHero, uQuarter, uLines;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -125,6 +125,16 @@ bool isLit(int m){ return m == M_FIRE || m == M_SPARK || m == M_GLASS || m == M_
 int ch(int c){ return c - 32; }
 void main(){
   ivec2 ci = ivec2(gl_FragCoord.xy);
+  // only work on cells the level map actually uses at this size (most of the half- and quarter-size
+  // grids, and much of the double-size one, are never shown); the composite skips them too
+  if (uPass == 1) {
+    bool use;
+    if (uN * 4 <= uSS) use = texelFetch(uLvl, ci / 4, 0).b > 0.5;                 // quarter: the player only
+    else if (uN * 2 <= uSS) { vec4 l = texelFetch(uLvl, ci / 2, 0); use = l.r > 0.75 && l.b < 0.5; }
+    else if (uN == uSS) { vec4 l = texelFetch(uLvl, ci, 0); use = l.r <= 0.75; }
+    else { use = true; for (int k = 0; k < 4; k++) if (texelFetch(uLvl, ci * 2 + ivec2(k & 1, k >> 1), 0).r > 0.25) use = false; }
+    if (!use) { oA = vec4(0); oB = vec4(0.5, 0.5, 0., 1.); oC = vec4(0); return; }
+  }
   ivec2 gs = textureSize(uD, 0);
   ivec2 b = ivec2(ci.x * uN, (uGridL.y - 1 - ci.y) * uN);
   float step_ = float(uN) / 4., lod = max(log2(step_), 0.);
@@ -160,7 +170,10 @@ void main(){
     else if (fine > 0.5 || ((uFineMask >> m) & 1) == 1) lv = 1.;
     else if (uAutoFine > 0. && detail * (1. - fogAvg * uFogFine) > uAutoFine) lv = 1.;
     else if (uBigThr > 0. && detail < uBigThr && ((uBigMask >> m) & 1) == 1 && (mats & ~uBigMask) == 0) lv = 0.;
-    oA = vec4(lv, detail, 0, 1); oB = vec4(0); oC = vec4(0);
+    // the player's cells drop to quarter-size glyphs: dense, fine marks like a figure drawn in stipple
+    float heroLv = (heroN > 3.5 && uQuarter > 0.5) ? 1. : 0.;
+    if (heroLv > 0.5) lv = 1.;
+    oA = vec4(lv, detail, heroLv, 1); oB = vec4(0); oC = vec4(0);
     return;
   }
 
@@ -231,9 +244,13 @@ void main(){
     float th = fract(dir.x + jit + 1.) * 3.14159265;
     int sg = (th < 0.52 || th > 2.62) ? ch(45) : (th < 1.31 ? ch(47) : (th < 1.83 ? ch(124) : ch(92)));
     bool line = dir.z > 0.5;
-    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? sg : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
+    // free line strokes (codes 200+: a thin line at one of 32 angles, longer than the cell) draw blades and needles
+    // each blade leans its own way, and some cells keep only a fleck, so blades stand apart on the dark
+    int ln = 200 + int(fract((th + (h - 0.5) * 0.9) / 3.14159265) * 32.) % 32;
+    if (h2 > 0.7) ln = ch(int[4](39, 44, 96, 46)[int(h * 3.99)]);
+    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? (uLines > 0.5 ? ln : sg) : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
     else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.03 ? ch(int[4](46, 58, 39, 45)[int(h2 * 3.99)]) : 0); fixedPick = true; }
-    else if (m == M_BRUSH) { g = line ? sg : 0; fixedPick = true; }
+    else if (m == M_BRUSH) { g = line ? (uLines > 0.5 ? ln : sg) : 0; fixedPick = true; }
     else if (line && tmax - tavg < 0.2) { g = sg; fixedPick = true; }
   }
   if (m == M_FLOWER) { g = ch(int[7](42, 111, 64, 37, 38, 43, 118)[int(sway * 6.99)]); fixedPick = true; }
@@ -316,25 +333,53 @@ void main(){
   oC = vec4(bg, two);
 }`;
 
-const V2_COMP_FS = `#version 300 es
+// Resolve each base cell's glyph size once per frame, so the composite reads one texel per neighbour.
+const V2_RESOLVE_FS = `#version 300 es
 precision highp float; precision highp int;
-${V2_COMMON}
-uniform sampler2D uLvl, uA0, uB0, uC0, uA1, uB1, uC1, uA2, uB2, uC2, uAt0, uAt1, uAt2;
-uniform float uSoft, uCrisp, uPack, uRim;
-uniform vec2 uRes, uCell, uGrid, uOff;
-uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
+uniform sampler2D uLvl;
 out vec4 o;
-${GLSL_NOISE}
-// 0 = double-size, 1 = base, 2 = half-size
+// 0 = double-size, 1 = base, 2 = half-size, 3 = quarter-size (the player)
 int levelAt(ivec2 ci){
-  ivec2 g = ivec2(uGrid);
-  if (ci.x < 0 || ci.y < 0 || ci.x >= g.x || ci.y >= g.y) return 1;
-  float v = texelFetch(uLvl, ci, 0).r;
+  vec4 lv = texelFetch(uLvl, ci, 0);
+  if (lv.b > 0.5) return 3;
+  float v = lv.r;
   if (v > 0.75) return 2;
   if (v > 0.25) return 1;
   ivec2 b = (ci / 2) * 2;
   for (int k = 0; k < 4; k++) if (texelFetch(uLvl, b + ivec2(k & 1, k >> 1), 0).r > 0.25) return 1;
   return 0;
+}
+void main(){ o = vec4(float(levelAt(ivec2(gl_FragCoord.xy))) / 255., 0., 0., 1.); }`;
+
+// The light behind the glyphs: the ground wash (with sun bloom) and the bloom of emitters, at half-cell resolution.
+const V2_WASH_FS = `#version 300 es
+precision highp float; precision highp int;
+${V2_COMMON}
+uniform vec2 uWashRes; uniform float uSunBloom;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main(){
+  vec2 suv = gl_FragCoord.xy / uWashRes;
+  vec3 bg = groundAt(suv);
+  vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
+  bg += max(wide - 0.6, 0.) * uSunBloom;
+  vec3 glow = smoothLod(uE, suv, 3.).rgb * 0.18 + smoothLod(uE, suv, 4.5).rgb * 0.22 + smoothLod(uE, suv, 6.).rgb * 0.3;
+  o0 = vec4(bg, 1.); o1 = vec4(sat(glow, max(uSat, 1.)), 1.);
+}`;
+
+const V2_COMP_FS = `#version 300 es
+precision highp float; precision highp int;
+${V2_COMMON}
+uniform sampler2D uLvl, uA0, uB0, uA1, uB1, uA2, uB2, uA3, uB3, uAt0, uAt1, uAt2, uWash0, uWash1;
+uniform float uSoft, uCrisp, uPack, uRim, uLineLen;
+uniform vec2 uRes, uCell, uGrid, uOff;
+uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
+out vec4 o;
+${GLSL_NOISE}
+// 0 = double-size, 1 = base, 2 = half-size, 3 = quarter-size (the player); resolved once per cell in V2_RESOLVE_FS
+int levelAt(ivec2 ci){
+  ivec2 g = ivec2(uGrid);
+  if (ci.x < 0 || ci.y < 0 || ci.x >= g.x || ci.y >= g.y) return 1;
+  return int(texelFetch(uLvl, ci, 0).r * 255. + 0.5);
 }
 void main(){
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
@@ -343,44 +388,56 @@ void main(){
   if (uRaw > 0.5) { o = vec4(textureLod(uC, suv, 0.).rgb, 1.); return; }
   ivec2 ci = ivec2(floor(c));
   int L = levelAt(ci);
-  float sc = L == 0 ? 0.5 : (L == 1 ? 1. : 2.);
+  float sc = L == 0 ? 0.5 : (L == 1 ? 1. : (L == 2 ? 2. : 4.));
   vec2 cl = c * sc; ivec2 idx = ivec2(floor(cl));
   ivec2 gl = ivec2(uGrid * sc);
   float a = 0., halo = 0.; vec3 fg = vec3(0), hcol = vec3(0); float litK = 0.;
   for (int k = 0; k < 9; k++) {
     ivec2 n = idx + ivec2(k % 3 - 1, k / 3 - 1);
     if (n.x < 0 || n.y < 0 || n.x >= gl.x || n.y >= gl.y) continue;
-    ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : n / 2);
+    ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : (L == 2 ? n / 2 : n / 4));
     if (levelAt(nb) != L) continue;
     vec4 A, B;
     if (L == 0) { A = texelFetch(uA0, n, 0); B = texelFetch(uB0, n, 0); }
     else if (L == 1) { A = texelFetch(uA1, n, 0); B = texelFetch(uB1, n, 0); }
-    else { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
-    vec2 off = (B.rg - 0.5) * 2.;
-    // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
-    vec2 lf = (cl - (vec2(n) + off) - 0.5) / (L == 2 ? uPack : 1.) + 0.5;
-    if (lf.x < 0. || lf.y < 0. || lf.x >= 1. || lf.y >= 1.) continue;
+    else if (L == 2) { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
+    else { A = texelFetch(uA3, n, 0); B = texelFetch(uB3, n, 0); }
     int g = int(A.a * 255. + 0.5);
     if (g == 0) continue;
+    vec2 off = (B.rg - 0.5) * 2.;
     vec2 cs = uCell / sc;
+    if (g >= 200) {
+      // a free line stroke: thin, longer than its cell, at its own angle (grass blades, pine needles)
+      float th = float(g - 200) / 32. * 3.14159265;
+      vec2 d = vec2(cos(th), -sin(th));
+      vec2 q = (cl - (vec2(n) + off) - 0.5) * cs;
+      float hl = cs.y * (0.55 + 0.35 * hash12(vec2(n) * 1.7 + 3.1)) * uLineLen;
+      float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
+      float w = max(0.45, cs.x * 0.07);
+      float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.75 + 0.25 * (1. - abs(t) / hl));
+      if (sa > a) { a = sa; fg = A.rgb; }
+      continue;
+    }
+    // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
+    vec2 lf = (cl - (vec2(n) + off) - 0.5) / (L >= 2 ? uPack : 1.) + 0.5;
+    if (lf.x < 0. || lf.y < 0. || lf.x >= 1. || lf.y >= 1.) continue;
     lf = clamp(lf, vec2(0.5) / cs, 1. - vec2(0.5) / cs);
     vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + lf) / vec2(${V2_COLS}., ${V2_ROWS}.);
-    vec2 s = L == 0 ? texture(uAt0, uv).rg : (L == 1 ? texture(uAt1, uv).rg : texture(uAt2, uv).rg);
+    vec2 s = L == 0 ? texture(uAt0, uv).rg : (L == 1 ? texture(uAt1, uv).rg : texture(uAt2, uv).rg);   // quarter-size reuses the half-size atlas
     if (s.r > a) { a = s.r; fg = A.rgb; }
     if (s.g > halo) { halo = s.g; hcol = A.rgb; litK = B.b; }
   }
-  vec4 cb = L == 0 ? texelFetch(uC0, idx, 0) : (L == 1 ? texelFetch(uC1, idx, 0) : texelFetch(uC2, idx, 0));
-  // flat cells melt into a smooth ground, cells with an edge in them keep a crisp one
-  vec3 bg = mix(cb.rgb, groundAt(suv), uSoft * (1. - cb.a * uCrisp));
+  // the ground is a smooth wash of the scene's light (the per-cell two-tone ground of round 9 is retired:
+  // every view runs soft 1, crisp 0, and the freed texture units carry the player's quarter-size grid)
+  // ground and glow come from the wash, worked out once per half cell (V2_WASH_FS), not per pixel
+  vec3 bg = texture(uWash0, suv).rgb;
+  vec3 glow = texture(uWash1, suv).rgb;
   if (uShow > 1.5) bg = uGround;
   // a dark rim of ground around the player's silhouette, so it reads against a busy world
-  float rimK = 2. * (1. - (L == 0 ? texelFetch(uB0, idx, 0).a : (L == 1 ? texelFetch(uB1, idx, 0).a : texelFetch(uB2, idx, 0).a)));
+  float rimK = 2. * (1. - (L == 0 ? texelFetch(uB0, idx, 0).a : (L == 1 ? texelFetch(uB1, idx, 0).a : (L == 2 ? texelFetch(uB2, idx, 0).a : texelFetch(uB3, idx, 0).a))));
   bg = mix(bg, uGround * 0.35, uRim * rimK);
   // sunlight spilling off bright surfaces (day) and bloom off anything that emits (night)
-  vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
-  bg += max(wide - 0.6, 0.) * uSunBloom;
-  vec3 glow = smoothLod(uE, suv, 3.).rgb * 0.18 + smoothLod(uE, suv, 4.5).rgb * 0.22 + smoothLod(uE, suv, 6.).rgb * 0.3;
-  glow = sat(glow, max(uSat, 1.));
+
   vec3 outc;
   if (uKey < 0.5 || uKey > 1.5) {
     // each glyph is a small light: a tight halo of its own colour sits behind it
@@ -466,7 +523,7 @@ Object.assign(AsciiRenderer.prototype, {
     [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, o); gl.vertexAttribDivisor(i, 1); });
     gl.bindVertexArray(null);
     this.v2 = {
-      at: at.map(mkTex), gd: gdT, cell: this.program(QUAD_VS, V2_CELL_FS), comp: this.program(QUAD_VS, V2_COMP_FS),
+      at: at.map(mkTex), gd: gdT, cell: this.program(QUAD_VS, V2_CELL_FS), comp: this.program(QUAD_VS, V2_COMP_FS), resolve: this.program(QUAD_VS, V2_RESOLVE_FS), washP: this.program(QUAD_VS, V2_WASH_FS),
       sprite: this.program(V2_SPRITE_VS, V2_SPRITE_FS), sb, sv, rt: null,
     };
   },
@@ -481,8 +538,10 @@ Object.assign(AsciiRenderer.prototype, {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
       return { fb, tex, w, h };
     };
-    v.lvl = mk(this.cols, this.rows);
-    v.rt = [mk(this.cols / 2, this.rows / 2), mk(this.cols, this.rows), mk(this.cols * 2, this.rows * 2)];
+    v.lvl = mk(this.cols, this.rows); v.lvlR = mk(this.cols, this.rows);
+    v.wash = mk(this.cols * 2, this.rows * 2);
+    v.wash.tex.forEach((t) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); });
+    v.rt = [mk(this.cols / 2, this.rows / 2), mk(this.cols, this.rows), mk(this.cols * 2, this.rows * 2), mk(this.cols * 4, this.rows * 4)];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
   compositeV2(t, cam) {
@@ -506,8 +565,10 @@ Object.assign(AsciiRenderer.prototype, {
     gl.useProgram(cp.p);
     const bind = common(u);
     bind(4, v.gd, 'uGD');
+    bind(5, null, 'uLvl');
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
     const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
+    gl.uniform1f(u.uQuarter, o.quarter ? 1 : 0); gl.uniform1f(u.uLines, o.lines ? 1 : 0);
     gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
@@ -525,16 +586,36 @@ Object.assign(AsciiRenderer.prototype, {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
     pass(v.lvl, ss, 0);
+    bind(5, v.lvl.tex[0], 'uLvl');
     pass(v.rt[0], ss * 2, 1); pass(v.rt[1], ss, 1); pass(v.rt[2], ss / 2, 1);
+    if (o.quarter) pass(v.rt[3], ss / 4, 1);
+    bind(5, null, 'uLvl');   // never leave the level map bound while the level pass writes it
+    gl.useProgram(v.resolve.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, v.lvl.tex[0]); gl.uniform1i(v.resolve.u.uLvl, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, v.lvlR.fb); gl.viewport(0, 0, this.cols, this.rows);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    // ---- wash: ground light and bloom, once per half cell
+    {
+      const w = v.wash, uw = v.washP.u;
+      gl.useProgram(v.washP.p); common(uw);
+      gl.uniform2f(uw.uWashRes, w.w, w.h); gl.uniform1f(uw.uSunBloom, o.sunBloom ?? 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, w.fb); gl.viewport(0, 0, w.w, w.h);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    }
     // ---- composite
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const c2 = v.comp, u2 = c2.u;
     gl.useProgram(c2.p);
     const b2 = common(u2);
-    b2(4, v.lvl.tex[0], 'uLvl');
-    v.rt.forEach((r, i) => { b2(5 + i * 3, r.tex[0], 'uA' + i); b2(6 + i * 3, r.tex[1], 'uB' + i); b2(7 + i * 3, r.tex[2], 'uC' + i); });
-    v.at.forEach((tx, i) => b2(14 + i, tx, 'uAt' + i));
+    b2(4, v.lvlR.tex[0], 'uLvl');
+    v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
+    v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
+    b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1);
     gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);

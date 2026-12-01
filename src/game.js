@@ -129,8 +129,16 @@ function pushOut(x, z, rad, solids) {
     if (sc.env.v2) {
       // sharper contours on the player in the dark worlds (on 天间's toned ground they thin the pig out)
       sc.env.v2.heroDetail = params.has('nodetail') || (sc.env.v2.key || 0) > 0.5 ? 0 : 1;
-      // 8x8 G-buffer samples per cell (the lookbook uses 4x4): half-size glyphs get a real 4x4 shape to match
-      sc.env.v2.ss = +(params.get('ss') || 8);
+      // the player is drawn in quarter-size glyphs; grass and needles become free line strokes
+      sc.env.v2.quarter = !params.has('noquarter');
+      sc.env.v2.lines = !params.has('nolines');
+      if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
+      // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
+      // glyphs and the glyph halos well down from the lookbook values (once per scene)
+      const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : 0.35;
+      if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
+      const lg = v2.__lookGlow;
+      v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
     }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
