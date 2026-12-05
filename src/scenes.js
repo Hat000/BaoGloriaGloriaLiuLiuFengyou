@@ -17,7 +17,7 @@ SCENES.yin = (() => {
   const lampPos = [1.3, H(1.3, 6.4) + 0.9, 6.4];
   // the player. The game moves hero.p and draws the lamp itself (hero.live); the lookbook leaves it here.
   const hero = { p: lampPos.slice(), yaw: Math.PI * 0.85, live: false };
-  const flameAt = () => V.add(hero.p, [0, hero.live ? 0.6 : 0.72, 0.0]);
+  const flameAt = () => V.add(hero.p, [0, hero.live ? 0.42 : 0.72, 0.0]);
   const solids = [];
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);

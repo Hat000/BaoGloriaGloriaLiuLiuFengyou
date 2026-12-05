@@ -11,8 +11,8 @@ const WORLDS = ['yin', 'yang', 'tian'];
 const FORM_NAME = { lamp: '引魂灯 · the lamp', person: '人 · the person', pig: '天蓬 · the flying pig' };
 
 // ---- the player's meshes. Poses are baked once per form into small keyframe sets and picked per frame.
-// Sizes are a little under the lookbook's (lamp 2.4 -> 2.0, person 1.5 -> 1.3, pig 1.3 -> 1.1).
-const HERO_SCALE = { lamp: 2.0, person: 1.3, pig: 1.1 };
+// Sizes are under the lookbook's (lamp 2.4 -> 1.4, person 1.5 -> 1.3, pig 1.3 -> 1.1).
+const HERO_SCALE = { lamp: 1.4, person: 1.3, pig: 1.1 };
 const TASSEL = [-0.7, -0.35, 0, 0.35, 0.7];
 function heroMeshes(R, form) {
   const one = (fn) => { const mb = new MeshBuilder(); fn(mb); return R.uploadMesh(mb.build()); };
