@@ -10,13 +10,39 @@
 const WORLDS = ['yin', 'yang', 'tian'];
 const FORM_NAME = { lamp: '引魂灯 · the lamp', person: '人 · the person', pig: '天蓬 · the flying pig' };
 
-// ---- the player's meshes, built once per form (the person has a walk cycle of 12 poses)
+// ---- the player's meshes. Poses are baked once per form into small keyframe sets and picked per frame.
+// Sizes are under the lookbook's (lamp 2.4 -> 1.4, person 1.5 -> 1.3, pig 1.3 -> 1.1).
+const HERO_SCALE = { lamp: 1.4, person: 1.3, pig: 1.1 };
+const TASSEL = [-0.7, -0.35, 0, 0.35, 0.7];
 function heroMeshes(R, form) {
   const one = (fn) => { const mb = new MeshBuilder(); fn(mb); return R.uploadMesh(mb.build()); };
-  if (form === 'lamp') return [one((mb) => soulLamp(mb, { scale: 2.4 }))];
-  if (form === 'pig') return [one((mb) => mb.with(M4.scale(1.3, 1.3, 1.3), () => flyingPig(mb, { elegant: true })))];
-  const out = [];
-  for (let i = 0; i < 12; i++) out.push(one((mb) => mb.with(M4.scale(1.5, 1.5, 1.5), () => person(mb, { step: Math.sin((i / 12) * TAU) }))));
+  const S = HERO_SCALE[form], sc = (fn) => one((mb) => mb.with(M4.scale(S, S, S), () => fn(mb)));
+  const out = {};
+  if (form === 'lamp') {
+    // the tassel swings on two axes (5 x 5 poses), and the lamp blinks
+    out.tassel = [];
+    for (const tf of TASSEL) for (const ts of TASSEL) out.tassel.push(sc((mb) => soulLamp(mb, { tassel: [tf, ts] })));
+    out.blink = sc((mb) => soulLamp(mb, { eyes: 'closed' }));
+  } else if (form === 'person') {
+    const N = 16;
+    const cyc = (f) => Array.from({ length: N }, (_, i) => { const w = (i / N) * TAU; return sc((mb) => person(mb, f(w, Math.sin(w), Math.cos(w)))); });
+    // walk: hips swing, knees bend on the forward swing so the feet lift, the free arm swings against the
+    // legs, the shoulders turn against the hips, and the lantern rocks on its stick
+    out.walk = cyc((w, s, c) => ({ walk: w, arm: -s * 0.75, lanternSwing: c * 0.1 }));
+    // run: longer stride and higher knees, a big arm swing, the lantern streams back and bounces
+    out.run = cyc((w, s, c) => ({ walk: w, stride: 1.5, arm: -s * 1.4, lanternSwing: -0.35 + Math.cos(2 * w) * 0.12 }));
+    // idle: a slow loop of breathing, the lantern drifting, and a look to each side
+    out.idle = Array.from({ length: 24 }, (_, i) => {
+      const a = (i / 24) * TAU;
+      return sc((mb) => person(mb, { arm: Math.sin(a * 2) * 0.06, lanternSwing: Math.sin(a * 2 + 0.7) * 0.1, head: Math.sin(a) * 0.55 * Math.min(1, Math.abs(Math.sin(a)) * 1.6) }));
+    });
+  } else {
+    // paddling cycles: drifting (soft paddle, ears flopped forward) and flying (fast paddle, ears blown back)
+    const N = 12;
+    out.drift = Array.from({ length: N }, (_, i) => sc((mb) => flyingPig(mb, { elegant: true, paddle: (i / N) * TAU, paddleAmt: 0.35, ear: Math.sin((i / N) * TAU) * 0.06, wag: Math.sin((i / N) * TAU * 2) * 0.8 })));
+    out.fly = Array.from({ length: N }, (_, i) => sc((mb) => flyingPig(mb, { elegant: true, paddle: (i / N) * TAU, paddleAmt: 1, ear: 0.4 + Math.sin((i / N) * TAU * 2) * 0.12, wag: Math.sin((i / N) * TAU) * 1.4 })));
+  }
+  out.all = Object.values(out).flat();
   return out;
 }
 
@@ -91,8 +117,9 @@ function pushOut(x, z, rad, solids) {
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 
   // ---- world state
-  let cur = null, sc = null, G = null, meshes = [], form = null;
-  const st = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, lean: 0, roll: 0, phase: 0, speed: 0 };
+  let cur = null, sc = null, G = null, meshes = {}, form = null;
+  const st = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, lean: 0, roll: 0, phase: 0, speed: 0, idle: 0, run: 0,
+    tas: [0, 0], tasV: [0, 0], blink: 2.5, look: 0, pvx: 0, pvz: 0 };
   const cam = { x: 0, y: 0, z: 0 };
   let fade = 1, pending = null, exitCool = 0;
 
@@ -100,11 +127,27 @@ function pushOut(x, z, rad, solids) {
     const prev = st.x, prevZ = st.z;
     cur = key; sc = SCENES[key]; G = sc.game;
     G.hero.live = true;
+    if (sc.env.v2) {
+      // sharper contours on the player in the dark worlds (on 天间's toned ground they thin the pig out)
+      sc.env.v2.heroDetail = params.has('nodetail') || (sc.env.v2.key || 0) > 0.5 ? 0 : 1;
+      // the player is drawn in quarter-size glyphs; grass and needles become free line strokes
+      // the player is drawn in surface glyphs: rows of small glyphs that follow its form (?nosurf for the grid)
+      sc.env.v2.heroSurf = !params.has('nosurf');
+      sc.env.v2.quarter = params.has('quarter');
+      sc.env.v2.lines = !params.has('nolines');
+      if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
+      // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
+      // glyphs and the glyph halos well down from the lookbook values (once per scene)
+      const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : 0.35;
+      if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
+      const lg = v2.__lookGlow;
+      v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
+    }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
     R.loadScene(sc);
-    if (form !== G.form) { meshes.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
-    const actor = { mesh: meshes[0], model: M4.ident() };
+    if (form !== G.form) { if (meshes.all) meshes.all.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
+    const actor = { mesh: meshes.all[0], model: M4.ident(), hero: true };
     R.actors = [actor];
     if (!keepPos) {
       // start where the lookbook placed the player
@@ -178,26 +221,62 @@ function pushOut(x, z, rad, solids) {
 
     // ---- animation and the model matrix
     let m, glowLocal = null;
+    const moving = st.speed > 0.2;
+    st.idle = moving ? 0 : st.idle + dt;
+    st.run += ((keys.has('shift') && moving ? 1 : 0) - st.run) * (1 - Math.exp(-6 * dt));
+    // acceleration in the player's own frame (x right, z forward): swinging parts react to it
+    const ax = (st.vx - st.pvx) / dt, az = (st.vz - st.pvz) / dt; st.pvx = st.vx; st.pvz = st.vz;
+    const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
+    const aF = ax * sy + az * cy, aR = ax * cy - az * sy;
+    const vF = st.vx * sy + st.vz * cy;
     if (G.form === 'lamp') {
-      // idle: a slow bob and a pendulum sway; moving: it leans into the way it drifts and trails a little
-      const bob = Math.sin(t * 1.7) * 0.09 + Math.sin(t * 0.63) * 0.04;
+      // Idle: a slow bob, a pendulum sway, and after a while it turns to look about.
+      // Moving: it leans into its drift, bobs quicker, and the red tassel trails and swings behind.
+      const bob = Math.sin(t * 1.7) * 0.08 + Math.sin(t * 0.63) * 0.04 + (moving ? Math.sin(t * 5.2) * 0.025 : 0);
       const sway = Math.sin(t * 1.1) * 0.05 + st.roll * 0.6;
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.16 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
-      actor.mesh = meshes[0];
+      st.look += ((st.idle > 2.5 ? Math.sin((st.idle - 2.5) * 0.7) * 0.6 : 0) - st.look) * (1 - Math.exp(-2 * dt));
+      // the tassel is a damped pendulum driven by the lamp's acceleration, plus a trail while moving
+      for (let q = 0; q < 2; q++) {
+        const drive = q === 0 ? -aF * 0.05 - vF * 0.09 : aR * 0.05 + st.roll * 0.4;
+        const tgt = drive + (q === 0 ? Math.sin(t * 1.3) * 0.06 : Math.sin(t * 1.1 + 1) * 0.06);
+        st.tasV[q] += ((tgt - st.tas[q]) * 30 - st.tasV[q] * 3.2) * dt; st.tas[q] += st.tasV[q] * dt;
+        st.tas[q] = clamp(st.tas[q], -0.7, 0.7);
+      }
+      const ti = (v) => clamp(Math.round((v + 0.7) / 0.35), 0, 4);
+      st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
+      actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
+      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw + st.look), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
     } else if (G.form === 'person') {
-      // walk cycle by distance travelled; idle: breathing
-      st.phase += st.speed * dt / 1.3;
-      const moving = st.speed > 0.15;
-      const pose = moving ? Math.floor(((st.phase % 1) + 1) % 1 * 12) % 12 : 0;
-      actor.mesh = meshes[pose];
-      const bounce = moving ? Math.abs(Math.sin(st.phase * TAU)) * 0.05 : Math.sin(t * 1.8) * 0.01;
-      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotX(0.06 * st.lean));
+      // walk and run cycles run on distance travelled, so feet do not slide; idle is a slow breathing loop
+      const run = st.run > 0.5;
+      st.phase += st.speed * dt / (run ? 2.1 : 1.25);
+      const ph = ((st.phase % 1) + 1) % 1;
+      let bounce, lean, roll = 0;
+      if (moving) {
+        const set = run ? meshes.run : meshes.walk;
+        actor.mesh = set[Math.floor(ph * 16) % 16];
+        bounce = 0;   // the gait meshes rise and fall on their own (the body sits on the lowest foot)
+        lean = run ? 0.16 : 0.05;
+        roll = Math.sin(ph * TAU) * (run ? 0.03 : 0.015);
+      } else {
+        const ip = (st.idle / 7) % 1;   // a 7-second idle loop
+        actor.mesh = meshes.idle[Math.floor(ip * 24) % 24];
+        bounce = Math.sin(t * 1.6) * 0.008;
+        lean = 0;
+      }
+      // its own lean (st.lean is the speed-driven lean of the floating forms; reusing it tipped the walker ~17°)
+      st.plean = (st.plean || 0) + (lean - (st.plean || 0)) * (1 - Math.exp(-6 * dt));
+      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.plean - aF * 0.004));
       glowLocal = G.glowLocal;
     } else {
-      // the pig bobs on its cloud, banks into turns and noses down a little when it speeds up
-      const bob = Math.sin(t * 1.4) * 0.16 + Math.sin(t * 0.5) * 0.08;
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.12 * st.lean + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 0.9 + Math.sin(t * 0.9) * 0.03));
-      actor.mesh = meshes[0];
+      // the pig bobs on its cloud and paddles slowly; when it flies the legs paddle hard, the ears blow
+      // back, it banks into turns and noses down; when it stops it rears up a little and settles
+      const fly = clamp(st.speed / G.speed, 0, 1);
+      st.phase += dt * (1.0 + fly * 2.2) * (1 + st.run * 0.5);
+      const ph = ((st.phase % 1) + 1) % 1;
+      actor.mesh = (fly > 0.35 ? meshes.fly : meshes.drift)[Math.floor(ph * 12) % 12];
+      const bob = Math.sin(t * 1.4) * 0.16 * (1 - fly * 0.5) + Math.sin(ph * TAU * 2) * 0.04 * fly + Math.sin(t * 0.5) * 0.08;
+      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.14 * st.lean - aF * 0.02 + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 1.1 + Math.sin(t * 0.9) * 0.03));
     }
     actor.model = m;
     G.hero.p = [st.x, st.y, st.z];

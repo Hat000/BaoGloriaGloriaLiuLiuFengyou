@@ -116,6 +116,7 @@ ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
+uniform float uFill, uFloor, uHero, uQuarter, uLines, uHeroSurf;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -124,12 +125,22 @@ bool isLit(int m){ return m == M_FIRE || m == M_SPARK || m == M_GLASS || m == M_
 int ch(int c){ return c - 32; }
 void main(){
   ivec2 ci = ivec2(gl_FragCoord.xy);
+  // only work on cells the level map actually uses at this size (most of the half- and quarter-size
+  // grids, and much of the double-size one, are never shown); the composite skips them too
+  if (uPass == 1) {
+    bool use;
+    if (uN * 4 <= uSS) use = texelFetch(uLvl, ci / 4, 0).b > 0.5;                 // quarter: the player only
+    else if (uN * 2 <= uSS) { vec4 l = texelFetch(uLvl, ci / 2, 0); use = l.r > 0.75 && l.b < 0.5; }
+    else if (uN == uSS) { vec4 l = texelFetch(uLvl, ci, 0); use = l.r <= 0.75; }
+    else { use = true; for (int k = 0; k < 4; k++) if (texelFetch(uLvl, ci * 2 + ivec2(k & 1, k >> 1), 0).r > 0.25) use = false; }
+    if (!use) { oA = vec4(0); oB = vec4(0.5, 0.5, 0., 1.); oC = vec4(0); return; }
+  }
   ivec2 gs = textureSize(uD, 0);
   ivec2 b = ivec2(ci.x * uN, (uGridL.y - 1 - ci.y) * uN);
   float step_ = float(uN) / 4., lod = max(log2(step_), 0.);
   float tl[16]; float te[16]; vec3 tc[16];
   float dmin = 9., lmin = 9., lmax = 0., fine = 0., emax = 0.; int m = 0; float sway = .5, fog = 0., sun = 1.; vec4 dir = vec4(0);
-  vec3 avg = vec3(0), front = vec3(0); int mats = 0; float fogAvg = 0.;
+  vec3 avg = vec3(0), front = vec3(0); int mats = 0; float fogAvg = 0., heroN = 0.;
   for (int k = 0; k < 16; k++) {
     vec2 tp = vec2(b) + (vec2(float(k & 3), float(k >> 2)) + 0.5) * step_;
     ivec2 ti = clamp(ivec2(tp), ivec2(0), gs - 1);
@@ -143,7 +154,7 @@ void main(){
     }
     te[k] = e; emax = max(emax, e);
     tc[k] = C.rgb; float l = lum3(sat(C.rgb, uSat)); tl[k] = l; lmin = min(lmin, l); lmax = max(lmax, l);
-    avg += C.rgb; fine = max(fine, S.w); fogAvg += D.a;
+    avg += C.rgb; fine = max(fine, S.w); fogAvg += D.a; heroN += S.w > 0.9 ? 1. : 0.;
     int mk = int(texelFetch(uC, ti, 0).a * 255. + .5); mats |= (1 << mk);
     if (d < dmin) { dmin = d; front = C.rgb; m = mk; sway = D.b; fog = D.a; dir = S; sun = texelFetch(uE, ti, 0).a; }
   }
@@ -159,10 +170,15 @@ void main(){
     else if (fine > 0.5 || ((uFineMask >> m) & 1) == 1) lv = 1.;
     else if (uAutoFine > 0. && detail * (1. - fogAvg * uFogFine) > uAutoFine) lv = 1.;
     else if (uBigThr > 0. && detail < uBigThr && ((uBigMask >> m) & 1) == 1 && (mats & ~uBigMask) == 0) lv = 0.;
-    oA = vec4(lv, detail, 0, 1); oB = vec4(0); oC = vec4(0);
+    // the player's cells drop to quarter-size glyphs: dense, fine marks like a figure drawn in stipple
+    float heroLv = (heroN > 3.5 && uQuarter > 0.5) ? 1. : 0.;
+    if (heroLv > 0.5) lv = 1.;
+    oA = vec4(lv, detail, heroLv, 1); oB = vec4(0); oC = vec4(0);
     return;
   }
 
+  // the player is drawn by its own surface glyphs (V2_SURF): the grid leaves its cells empty
+  if (uHeroSurf > 0.5 && heroN > 4.5) { oA = vec4(0); oB = vec4(0.5, 0.5, 0., 1.); oC = vec4(0); return; }
   // per-cell randomness is keyed to the world, not the screen, so a moving camera does not reshuffle it
   vec2 wc = vec2(ci + ivec2(uCamC.x, -uCamC.y) * uSS / uN) + float(uN) * 37.1;
   float h = hash12(wc), h2 = hash12(wc + 31.7);
@@ -170,7 +186,12 @@ void main(){
 
   // ---- two tones per cell: split the 16 spots into a light and a dark group
   float thr = (lmin + lmax) * 0.5, contrast = lmax - lmin;
-  float two = smoothstep(uSplit, uSplit * 2.5, contrast);
+  // the player (fine-detail zones, in the game): split tones sooner, cut contours deeper and keep the
+  // shape sharper, so small features (eyes, ribs, a tassel, a sash) survive at half glyph size
+  float hk = heroN > 0.5 ? uHero : 0.;
+  // a cell on the player's silhouette (part player, part world)
+  float rim = (heroN > 0.5 && heroN < 15.5) ? uHero : 0.;
+  float two = smoothstep(uSplit * (1. - 0.6 * hk), uSplit * (2.5 - 1.5 * hk), contrast);
   vec3 cL = vec3(0), cD = vec3(0); float wL = 0., wD = 0.; float sk[16];
   for (int k = 0; k < 16; k++) {
     float s = smoothstep(thr - 0.03, thr + 0.03, tl[k]); sk[k] = s;
@@ -194,7 +215,7 @@ void main(){
   else tone = max(tone, uMinTone);
   for (int k = 0; k < 16; k++) {
     float t;
-    if (dk) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - uAOK * te[k]; }
+    if (dk) { t = mix(tone, sk[k] * max(tone, uMark), two); t *= 1. - min(1., uAOK * (1. + 0.8 * hk)) * te[k]; }
     else { t = mix(tone, (1. - sk[k]) * max(tone, uMark), two); t = max(t, uEdgeK * te[k]); }
     int col = (k & 3) >> 1, row = 3 - (k >> 2);       // row 0 = top of the cell
     // 4 sample rows -> 3 shape rows: the middle rows count for both neighbours
@@ -206,7 +227,7 @@ void main(){
   float tmax = 0., tavg = 0.;
   for (int z = 0; z < 6; z++) { T[z] /= 1.5; tmax = max(tmax, T[z]); tavg += T[z] / 6.; }
   // sharpen the shape: keep the strongest zone, push the weak ones down
-  for (int z = 0; z < 6; z++) T[z] = clamp(tmax * pow(T[z] / max(tmax, 1e-4), uEnh) + (h - 0.5) * 0.07, 0., 1.);
+  for (int z = 0; z < 6; z++) T[z] = clamp(tmax * pow(T[z] / max(tmax, 1e-4), uEnh * (1. + 0.5 * hk)) + (h - 0.5) * 0.07 * (1. - hk), 0., 1.);
 
   // the mark takes the colour of its own group, the ground the colour of the other
   vec3 markC = dk ? cL : cD, restC = dk ? cD : cL;
@@ -225,9 +246,13 @@ void main(){
     float th = fract(dir.x + jit + 1.) * 3.14159265;
     int sg = (th < 0.52 || th > 2.62) ? ch(45) : (th < 1.31 ? ch(47) : (th < 1.83 ? ch(124) : ch(92)));
     bool line = dir.z > 0.5;
-    if (m == M_GRASS) { g = line && tavg > 0.04 + 0.06 * h ? sg : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
+    // free line strokes (codes 200+: a thin line at one of 32 angles, longer than the cell) draw blades and needles
+    // each blade leans its own way, and some cells keep only a fleck, so blades stand apart on the dark
+    int ln = 200 + int(fract((th + (h - 0.5) * 0.9) / 3.14159265) * 32.) % 32;
+    if (h2 > (uLines > 0.5 ? 0.88 : 0.7)) ln = ch(int[4](39, 44, 96, 46)[int(h * 3.99)]);
+    if (m == M_GRASS) { g = (line || uLines > 0.5) && tavg > 0.03 + 0.05 * h ? (uLines > 0.5 ? ln : sg) : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
     else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.03 ? ch(int[4](46, 58, 39, 45)[int(h2 * 3.99)]) : 0); fixedPick = true; }
-    else if (m == M_BRUSH) { g = line ? sg : 0; fixedPick = true; }
+    else if (m == M_BRUSH) { g = line ? (uLines > 0.5 ? ln : sg) : 0; fixedPick = true; }
     else if (line && tmax - tavg < 0.2) { g = sg; fixedPick = true; }
   }
   if (m == M_FLOWER) { g = ch(int[7](42, 111, 64, 37, 38, 43, 118)[int(sway * 6.99)]); fixedPick = true; }
@@ -260,6 +285,10 @@ void main(){
   if (m == M_EYE) g = !dk ? ch(64) : 0;
   // open sky and mist stay mostly empty: a few faint marks, never a wall of text
   if (m == M_VOID && h2 > uVoidFill) g = 0;
+  // Fengyou's rule: every cell carries a glyph. A cell left empty above gets the faintest mark,
+  // a dim stipple a step off its ground, so no patch of the picture is glow alone.
+  if (g == 0 && uFill > 0.5) g = uN > uSS ? ch(int[5](58, 45, 126, 61, 59)[int(h2 * 4.99)])   // a double-size cell needs a mark that spans it
+                                          : ch(int[6](46, 96, 39, 44, 46, 58)[int(h2 * 5.99)]);
 
   // ---- colours: the ground has the light, the glyph has the colour, a clear step away from the ground
   vec3 fg, bg;
@@ -274,8 +303,12 @@ void main(){
     if (m == M_FIRE || m == M_GLASS || m == M_PAPER || m == M_SPARK) fg = mix(fg, vec3(max(fg.r, max(fg.g, fg.b))), 0.2);
     fg *= mix(1., 0.42, shd); fg *= mix(vec3(1.), vec3(0.75, 0.87, 1.15), shd);
     fg /= max(1., max(fg.r, max(fg.g, fg.b)) * 0.95);
-    float need = bl + uMinC * (1. - 0.6 * shd), fl = lum3(fg);
-    if (fl < need) fg = fg * min(need / max(fl, 1e-3), 3.);
+    // ...and never so close to the ground that the cell reads as glow alone
+    float need = bl + max(uMinC * (1. - 0.6 * shd), uFloor), fl = lum3(fg);
+    if (fl < need) fg = fl > 0.02 ? fg * min(need / fl, 3.) : fg + (need - fl);
+    if (lum3(fg) < need) fg += need - lum3(fg);
+    // the player reads first: richer colour, and a dark rim of ground around its silhouette
+    if (hk > 0.) { fg = min(sat(fg, 1. + 0.35 * hk) * (1. + 0.15 * hk), vec3(1.)); }
     fg = min(fg, vec3(1.));
   } else {
     bg = mix(uGround, sat(bgc, uGSat) * uGGain, uGAmt);
@@ -287,7 +320,7 @@ void main(){
     fg = cc / max(mx, 0.05) * min(mx, 1.);
     fg = mix(fg, fg * fg * (0.6 + 0.4 * fg), uDeep * (m == M_SKIN ? 0.25 : 1.)) * uInkK;
     fg = mix(fg, fg * vec3(0.55, 0.68, 1.3), shd * 0.6);
-    float cap = max(bl - uMinC, 0.03), fl = lum3(fg);
+    float cap = max(bl - max(uMinC, uFloor), 0.03), fl = lum3(fg);
     if (fl > cap) fg *= cap / fl;
     if (lit) fg = mix(fg, cc, 0.5);
   }
@@ -298,29 +331,57 @@ void main(){
     if (m == M_GRASS || m == M_FLOWER || m == M_LEAF) off.x += (sway - 0.5) * uJit * 0.8;
   }
   oA = vec4(fg, float(g) / 255.);
-  oB = vec4(off * 0.5 + 0.5, lit ? 1. : 0., 1.);
+  oB = vec4(off * 0.5 + 0.5, lit ? 1. : 0., 1. - 0.5 * rim);   // a < 1: on the player's rim
   oC = vec4(bg, two);
 }`;
 
-const V2_COMP_FS = `#version 300 es
+// Resolve each base cell's glyph size once per frame, so the composite reads one texel per neighbour.
+const V2_RESOLVE_FS = `#version 300 es
 precision highp float; precision highp int;
-${V2_COMMON}
-uniform sampler2D uLvl, uA0, uB0, uC0, uA1, uB1, uC1, uA2, uB2, uC2, uAt0, uAt1, uAt2;
-uniform float uSoft, uCrisp, uPack;
-uniform vec2 uRes, uCell, uGrid, uOff;
-uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
+uniform sampler2D uLvl;
 out vec4 o;
-${GLSL_NOISE}
-// 0 = double-size, 1 = base, 2 = half-size
+// 0 = double-size, 1 = base, 2 = half-size, 3 = quarter-size (the player)
 int levelAt(ivec2 ci){
-  ivec2 g = ivec2(uGrid);
-  if (ci.x < 0 || ci.y < 0 || ci.x >= g.x || ci.y >= g.y) return 1;
-  float v = texelFetch(uLvl, ci, 0).r;
+  vec4 lv = texelFetch(uLvl, ci, 0);
+  if (lv.b > 0.5) return 3;
+  float v = lv.r;
   if (v > 0.75) return 2;
   if (v > 0.25) return 1;
   ivec2 b = (ci / 2) * 2;
   for (int k = 0; k < 4; k++) if (texelFetch(uLvl, b + ivec2(k & 1, k >> 1), 0).r > 0.25) return 1;
   return 0;
+}
+void main(){ o = vec4(float(levelAt(ivec2(gl_FragCoord.xy))) / 255., 0., 0., 1.); }`;
+
+// The light behind the glyphs: the ground wash (with sun bloom) and the bloom of emitters, at half-cell resolution.
+const V2_WASH_FS = `#version 300 es
+precision highp float; precision highp int;
+${V2_COMMON}
+uniform vec2 uWashRes; uniform float uSunBloom;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main(){
+  vec2 suv = gl_FragCoord.xy / uWashRes;
+  vec3 bg = groundAt(suv);
+  vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
+  bg += max(wide - 0.6, 0.) * uSunBloom;
+  vec3 glow = smoothLod(uE, suv, 3.).rgb * 0.18 + smoothLod(uE, suv, 4.5).rgb * 0.22 + smoothLod(uE, suv, 6.).rgb * 0.3;
+  o0 = vec4(bg, 1.); o1 = vec4(sat(glow, max(uSat, 1.)), 1.);
+}`;
+
+const V2_COMP_FS = `#version 300 es
+precision highp float; precision highp int;
+${V2_COMMON}
+uniform sampler2D uLvl, uA0, uB0, uA1, uB1, uA2, uB2, uA3, uB3, uAt0, uAt1, uAt2, uWash0, uWash1;
+uniform float uSoft, uCrisp, uPack, uRim, uLineLen;
+uniform vec2 uRes, uCell, uGrid, uOff, uCamCw;
+uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
+out vec4 o;
+${GLSL_NOISE}
+// 0 = double-size, 1 = base, 2 = half-size, 3 = quarter-size (the player); resolved once per cell in V2_RESOLVE_FS
+int levelAt(ivec2 ci){
+  ivec2 g = ivec2(uGrid);
+  if (ci.x < 0 || ci.y < 0 || ci.x >= g.x || ci.y >= g.y) return 1;
+  return int(texelFetch(uLvl, ci, 0).r * 255. + 0.5);
 }
 void main(){
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
@@ -329,41 +390,68 @@ void main(){
   if (uRaw > 0.5) { o = vec4(textureLod(uC, suv, 0.).rgb, 1.); return; }
   ivec2 ci = ivec2(floor(c));
   int L = levelAt(ci);
-  float sc = L == 0 ? 0.5 : (L == 1 ? 1. : 2.);
+  float sc = L == 0 ? 0.5 : (L == 1 ? 1. : (L == 2 ? 2. : 4.));
   vec2 cl = c * sc; ivec2 idx = ivec2(floor(cl));
   ivec2 gl = ivec2(uGrid * sc);
   float a = 0., halo = 0.; vec3 fg = vec3(0), hcol = vec3(0); float litK = 0.;
-  for (int k = 0; k < 9; k++) {
-    ivec2 n = idx + ivec2(k % 3 - 1, k / 3 - 1);
+  // 3 x 5 neighbours: glyphs reach one cell around; blades (lines) reach two rows up and down
+  for (int k = 0; k < 15; k++) {
+    ivec2 n = idx + ivec2(k % 3 - 1, k / 3 - 2);
+    bool far_ = k < 3 || k >= 12;
     if (n.x < 0 || n.y < 0 || n.x >= gl.x || n.y >= gl.y) continue;
-    ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : n / 2);
+    ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : (L == 2 ? n / 2 : n / 4));
     if (levelAt(nb) != L) continue;
     vec4 A, B;
     if (L == 0) { A = texelFetch(uA0, n, 0); B = texelFetch(uB0, n, 0); }
     else if (L == 1) { A = texelFetch(uA1, n, 0); B = texelFetch(uB1, n, 0); }
-    else { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
-    vec2 off = (B.rg - 0.5) * 2.;
-    // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
-    vec2 lf = (cl - (vec2(n) + off) - 0.5) / (L == 2 ? uPack : 1.) + 0.5;
-    if (lf.x < 0. || lf.y < 0. || lf.x >= 1. || lf.y >= 1.) continue;
+    else if (L == 2) { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
+    else { A = texelFetch(uA3, n, 0); B = texelFetch(uB3, n, 0); }
     int g = int(A.a * 255. + 0.5);
-    if (g == 0) continue;
+    if (g == 0 || (far_ && g < 200)) continue;
+    vec2 off = (B.rg - 0.5) * 2.;
     vec2 cs = uCell / sc;
+    if (g >= 200) {
+      // free line strokes: thin, longer than their cell, each at its own angle (grass blades, pine needles).
+      // Each cell throws two blades of different length, lean and shade, so a field is a dense tangle.
+      float th0 = float(g - 200) / 32. * 3.14159265;
+      vec2 nw = vec2(n) + uCamCw * sc;                       // world-keyed, so blades keep still as the view moves
+      for (int b = 0; b < 2; b++) {
+        float hb = hash12(nw * 1.7 + 3.1 + float(b) * 17.3), hc = hash12(nw * 2.3 + 9.7 + float(b) * 5.1);
+        float th = th0 + (b == 0 ? 0. : (hb - 0.5) * 0.7);
+        vec2 d = vec2(cos(th), -sin(th));
+        vec2 q = (cl - (vec2(n) + off) - 0.5 - (b == 0 ? vec2(0) : vec2(hc - 0.5, hb - 0.5) * 0.8)) * cs;
+        float hl = cs.y * (b == 0 ? 0.7 + 0.8 * hb : 0.45 + 0.6 * hc) * uLineLen;
+        float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
+        float w = max(0.42, cs.x * 0.065);
+        // blades thin and fade toward their tips
+        float tip = 1. - abs(t) / hl;
+        float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.55 + 0.45 * tip);
+        vec3 bc = pow(A.rgb, vec3(0.85)) * (b == 0 ? 1.0 + 0.4 * hc : 0.7 + 0.35 * hb);   // thin lines carry more light
+        bc = mix(bc, bc.gbr * vec3(0.9, 1.05, 0.8), (b == 1 && hc > 0.75) ? 0.35 : 0.);   // now and then a blade of another green
+        if (sa > a) { a = sa; fg = bc; }
+      }
+      continue;
+    }
+    // packed strokes: fine glyphs are drawn larger than their pitch, so neighbours touch and overlap
+    vec2 lf = (cl - (vec2(n) + off) - 0.5) / (L >= 2 ? uPack : 1.) + 0.5;
+    if (lf.x < 0. || lf.y < 0. || lf.x >= 1. || lf.y >= 1.) continue;
     lf = clamp(lf, vec2(0.5) / cs, 1. - vec2(0.5) / cs);
     vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + lf) / vec2(${V2_COLS}., ${V2_ROWS}.);
-    vec2 s = L == 0 ? texture(uAt0, uv).rg : (L == 1 ? texture(uAt1, uv).rg : texture(uAt2, uv).rg);
+    vec2 s = L == 0 ? texture(uAt0, uv).rg : (L == 1 ? texture(uAt1, uv).rg : texture(uAt2, uv).rg);   // quarter-size reuses the half-size atlas
     if (s.r > a) { a = s.r; fg = A.rgb; }
     if (s.g > halo) { halo = s.g; hcol = A.rgb; litK = B.b; }
   }
-  vec4 cb = L == 0 ? texelFetch(uC0, idx, 0) : (L == 1 ? texelFetch(uC1, idx, 0) : texelFetch(uC2, idx, 0));
-  // flat cells melt into a smooth ground, cells with an edge in them keep a crisp one
-  vec3 bg = mix(cb.rgb, groundAt(suv), uSoft * (1. - cb.a * uCrisp));
+  // the ground is a smooth wash of the scene's light (the per-cell two-tone ground of round 9 is retired:
+  // every view runs soft 1, crisp 0, and the freed texture units carry the player's quarter-size grid)
+  // ground and glow come from the wash, worked out once per half cell (V2_WASH_FS), not per pixel
+  vec3 bg = texture(uWash0, suv).rgb;
+  vec3 glow = texture(uWash1, suv).rgb;
   if (uShow > 1.5) bg = uGround;
+  // a dark rim of ground around the player's silhouette, so it reads against a busy world
+  float rimK = 2. * (1. - (L == 0 ? texelFetch(uB0, idx, 0).a : (L == 1 ? texelFetch(uB1, idx, 0).a : (L == 2 ? texelFetch(uB2, idx, 0).a : texelFetch(uB3, idx, 0).a))));
+  bg = mix(bg, uGround * 0.35, uRim * rimK);
   // sunlight spilling off bright surfaces (day) and bloom off anything that emits (night)
-  vec3 wide = smoothLod(uC, suv, uGLod + 2.5).rgb;
-  bg += max(wide - 0.6, 0.) * uSunBloom;
-  vec3 glow = smoothLod(uE, suv, 3.).rgb * 0.18 + smoothLod(uE, suv, 4.5).rgb * 0.22 + smoothLod(uE, suv, 6.).rgb * 0.3;
-  glow = sat(glow, max(uSat, 1.));
+
   vec3 outc;
   if (uKey < 0.5 || uKey > 1.5) {
     // each glyph is a small light: a tight halo of its own colour sits behind it
@@ -427,6 +515,106 @@ void main(){
   else o = vec4(vCol.rgb * a * vCol.a, a * vCol.a);             // ink: covers
 }`;
 
+// Surface glyphs: the player is drawn in small glyphs that sit on its own surface, laid out in rows that
+// follow its form (rings around the body, lines along a sleeve), so the glyph rows curve with the clothes
+// instead of snapping to the screen grid. Each glyph takes the lit colour and depth from the G-buffer, so it
+// is shaded like the rest of the world and hidden by anything in front of it (including the player's own arm).
+const V2_SURF_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;      // local position on the mesh
+layout(location=1) in vec3 aNor;
+layout(location=2) in vec2 aH;        // per-glyph hash, glyph scale (finer on faces and hands)
+uniform mat4 uVP, uModel; uniform vec2 uRes, uCell, uGrid, uOff, uGlyphPx; uniform sampler2D uD, uC, uS;
+uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar, uTol, uGain, uInk, uLift;
+out vec2 vUV; out vec3 vCol; flat out float vG;
+float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main(){
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+  vec3 wp = (uModel * vec4(aPos, 1.)).xyz;
+  vec3 n = normalize(mat3(uModel) * aNor);
+  vec4 cp = uVP * vec4(wp, 1.);
+  vec2 ndc = cp.xy / cp.w;
+  vec2 px = ndc * uGrid * uCell * 0.5 - uOff * vec2(1, -1);
+  vec2 guv = ndc * 0.5 + 0.5;
+  vec4 D = texture(uD, guv);
+  float sceneD = D.r + D.g / 255.;
+  float myD = clamp((dot(wp - uCamPos, uCamFwd) - uNear) / (uFar - uNear), 0., 1.);
+  // visible if it is the nearest surface at its spot (mesh normals are not reliably outward, so no facing test)
+  bool vis = myD <= sceneD + uTol && texture(uS, guv).w > 0.9;
+  // lift the lit colour: a small glyph covers little of its spot, so it has to carry more light than the
+  // surface itself (a gamma lift keeps the dark side readable without flattening the light side)
+  vec3 c0 = texture(uC, guv).rgb;
+  vec3 c = pow(max(c0, vec3(0.)), vec3(uLift)) * uGain;
+  c = max(mix(vec3(lum(c)), c, 1.45), vec3(0.));          // and keep its colour: the lift alone greys it
+  float L = lum(c), h = aH.x;
+  // the glyph follows the tone: dots in the dark, dashes in the mids, rings and bars in the light
+  int g;
+  if (L < 0.14) g = h < 0.7 ? 46 : 44;                  // . ,
+  else if (L < 0.3) g = h < 0.75 ? 45 : 46;             // - .
+  else if (L < 0.5) g = h < 0.5 ? 61 : 45;              // = -
+  else g = h < 0.8 ? 61 : 45;                           // = -
+  vec3 cs = mix(vec3(lum(c0)), c0, 1.6);
+  // on a light ground the form is drawn by its edges: glyphs darken where the surface turns away
+  float fc = abs(dot(n, -uCamFwd));
+  vec3 ink = clamp(cs * mix(0.55, 0.95, smoothstep(0.1, 0.5, fc)), 0., 1.);
+  if (uInk > 0.5 && fc < 0.3) g = h < 0.5 ? 61 : 111;
+  vCol = uInk > 0.5 ? ink : min(c, vec3(1.));
+  gl_Position = vec4((px + q * uGlyphPx * 0.5 * max(aH.y, 0.75)) / (uRes * 0.5), 0., vis && cp.w > 0. ? 1. : -1.);
+  vUV = q; vG = float(g - 32);
+}`;
+const V2_SURF_FS = `#version 300 es
+precision highp float;
+in vec2 vUV; in vec3 vCol; flat in float vG;
+uniform sampler2D uAt;
+out vec4 o;
+void main(){
+  vec2 lf = vec2(vUV.x, -vUV.y) * 0.5 + 0.5;
+  int g = int(vG + .5);
+  vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + clamp(lf, 0.04, 0.96)) / vec2(${V2_COLS}., ${V2_ROWS}.);
+  float a = texture(uAt, uv).r;
+  if (a < 0.02) discard;
+  o = vec4(vCol * a, a);
+}`;
+
+// Lay glyph spots on a mesh: rows are cuts by evenly spaced planes (horizontal planes on the sides of a
+// shape, depth planes on its top), and along each row a spot sits wherever the row crosses a vertical
+// lattice plane. The lattice is fixed in the mesh's own space, so the spots stay put on the body as it moves.
+function surfacePoints(data, dy, dz, dx) {
+  const out = [], S = STRIDE;
+  const P = (i) => [data[i * S], data[i * S + 1], data[i * S + 2]];
+  for (let t = 0; t + 2 < data.length / S; t += 3) {
+    const v = [P(t), P(t + 1), P(t + 2)], n = [data[t * S + 3], data[t * S + 4], data[t * S + 5]];
+    const top = Math.abs(n[1]) > 0.72;
+    // the glyphs follow the frequency of the detail: faces, hands and eyes get finer, smaller rows
+    const mat = Math.round(data[t * S + 9]), fine = (mat === MAT.SKIN || mat === MAT.EYE || mat === MAT.SPARK) ? 0.6 : 1;
+    const ra = top ? 2 : 1, step = (top ? dz : dy) * fine;      // row planes: depth on tops, height on sides
+    // along the row, cut by x planes or z planes, whichever the row runs along more
+    const ca = top ? 0 : (Math.abs(n[2]) > Math.abs(n[0]) ? 0 : 2);
+    const a = v.map((p) => p[ra] / step);
+    const lo = Math.ceil(Math.min(...a)), hi = Math.floor(Math.max(...a));
+    for (let k = lo; k <= hi; k++) {
+      const seg = [];
+      for (let e = 0; e < 3; e++) {
+        const p = v[e], q = v[(e + 1) % 3], ap = a[e], aq = a[(e + 1) % 3];
+        if ((ap - k) * (aq - k) > 0 || ap === aq) continue;
+        const f = (k - ap) / (aq - ap);
+        seg.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f]);
+      }
+      if (seg.length < 2) continue;
+      const [s0, s1] = seg;
+      const off = (k & 1) * 0.5;                                  // alternate rows interleave
+      const cx = dx * fine, c0 = s0[ca] / cx - off, c1 = s1[ca] / cx - off;
+      if (c0 === c1) continue;
+      for (let j = Math.ceil(Math.min(c0, c1)); j <= Math.floor(Math.max(c0, c1)); j++) {
+        const f = (j - c0) / (c1 - c0);
+        const h = (Math.sin(j * 12.9898 + k * 78.233) * 43758.5453) % 1;
+        out.push(s0[0] + (s1[0] - s0[0]) * f, s0[1] + (s1[1] - s0[1]) * f, s0[2] + (s1[2] - s0[2]) * f, n[0], n[1], n[2], Math.abs(h), fine);
+      }
+    }
+  }
+  return new Float32Array(out);
+}
+
 Object.assign(AsciiRenderer.prototype, {
   v2Init() {
     const gl = this.gl;
@@ -449,9 +637,52 @@ Object.assign(AsciiRenderer.prototype, {
     [[0, 3, 0], [1, 4, 12], [2, 4, 28]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, o); gl.vertexAttribDivisor(i, 1); });
     gl.bindVertexArray(null);
     this.v2 = {
-      at: at.map(mkTex), gd: gdT, cell: this.program(QUAD_VS, V2_CELL_FS), comp: this.program(QUAD_VS, V2_COMP_FS),
-      sprite: this.program(V2_SPRITE_VS, V2_SPRITE_FS), sb, sv, rt: null,
+      at: at.map(mkTex), gd: gdT, cell: this.program(QUAD_VS, V2_CELL_FS), comp: this.program(QUAD_VS, V2_COMP_FS), resolve: this.program(QUAD_VS, V2_RESOLVE_FS), washP: this.program(QUAD_VS, V2_WASH_FS),
+      sprite: this.program(V2_SPRITE_VS, V2_SPRITE_FS), sb, sv, rt: null, surf: this.program(V2_SURF_VS, V2_SURF_FS),
     };
+  },
+  drawSurfaceGlyphs(cam, o, rs) {
+    const gl = this.gl, v = this.v2, c = this.scene.camera;
+    const wpp = c.viewH / this.canvas.height;                     // world units per device pixel
+    const sp = o.surfPitch || ((o.key ?? 0) > 0.5 ? [0.5, 0.42] : [0.62, 0.48]);                          // spacing in cells: row, along the row
+    const rowPx = this.cellH * sp[0], colPx = this.cellW * sp[1];
+    const pitch = c.pitch || 0.7;
+    const dy = rowPx * wpp / Math.max(0.3, Math.cos(pitch)), dz = rowPx * wpp / Math.max(0.3, Math.sin(pitch)), dx = colPx * wpp;
+    const key = [dy, dz, dx].map((x) => x.toFixed(4)).join();
+    const pp = v.surf, u = pp.u;
+    let used = false;
+    for (const a of this.actors || []) {
+      if (!a.hero || !a.mesh || a.hidden || !a.mesh.data) continue;
+      const m = a.mesh;
+      if (m.surfKey !== key) {
+        const pts = surfacePoints(m.data, dy, dz, dx);
+        if (!m.surfVbo) { m.surfVbo = gl.createBuffer(); m.surfVao = gl.createVertexArray(); }
+        gl.bindVertexArray(m.surfVao); gl.bindBuffer(gl.ARRAY_BUFFER, m.surfVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+        [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([i, nn, off]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, nn, gl.FLOAT, false, 32, off); gl.vertexAttribDivisor(i, 1); });
+        gl.bindVertexArray(null);
+        m.surfN = pts.length / 8; m.surfKey = key;
+      }
+      if (!used) {
+        used = true;
+        gl.useProgram(pp.p);
+        gl.uniformMatrix4fv(u.uVP, false, cam.vp);
+        gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u.uCell, this.cellW, this.cellH); gl.uniform2f(u.uGrid, this.cols, this.rows); gl.uniform2f(u.uOff, rs[0], -rs[1]);
+        const gs = o.surfGlyph || [0.58, 0.58];
+        gl.uniform2f(u.uGlyphPx, this.cellW * gs[1], this.cellH * gs[0]);
+        gl.uniform3fv(u.uCamPos, cam.eye); gl.uniform3fv(u.uCamFwd, cam.f); gl.uniform1f(u.uNear, cam.near); gl.uniform1f(u.uFar, cam.far);
+        gl.uniform1f(u.uTol, (o.surfTol ?? 0.07) / (cam.far - cam.near));
+        const light = (o.key ?? 0) > 0.5;   // on 天间's light ground the glyphs keep their own colour, saturated, not lifted
+        gl.uniform1f(u.uGain, o.surfGain ?? (light ? 1.0 : 1.5)); gl.uniform1f(u.uLift, o.surfLift ?? (light ? 1.0 : 0.42)); gl.uniform1f(u.uInk, light ? 1 : 0);
+        const bt = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
+        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt');
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      gl.uniformMatrix4fv(u.uModel, false, a.model);
+      gl.bindVertexArray(m.surfVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m.surfN);
+    }
+    if (used) { gl.disable(gl.BLEND); gl.bindVertexArray(null); }
   },
   v2Targets() {
     const gl = this.gl, v = this.v2, key = this.cols + 'x' + this.rows;
@@ -464,8 +695,10 @@ Object.assign(AsciiRenderer.prototype, {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
       return { fb, tex, w, h };
     };
-    v.lvl = mk(this.cols, this.rows);
-    v.rt = [mk(this.cols / 2, this.rows / 2), mk(this.cols, this.rows), mk(this.cols * 2, this.rows * 2)];
+    v.lvl = mk(this.cols, this.rows); v.lvlR = mk(this.cols, this.rows);
+    v.wash = mk(this.cols * 2, this.rows * 2);
+    v.wash.tex.forEach((t) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); });
+    v.rt = [mk(this.cols / 2, this.rows / 2), mk(this.cols, this.rows), mk(this.cols * 2, this.rows * 2), mk(this.cols * 4, this.rows * 4)];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
   compositeV2(t, cam) {
@@ -489,8 +722,12 @@ Object.assign(AsciiRenderer.prototype, {
     gl.useProgram(cp.p);
     const bind = common(u);
     bind(4, v.gd, 'uGD');
+    bind(5, null, 'uLvl');
     gl.uniform1i(u.uNGlyph, V2_CHARS.length); gl.uniform1f(u.uTime, t);
     const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
+    gl.uniform1f(u.uQuarter, o.quarter ? 1 : 0); gl.uniform1f(u.uLines, o.lines ? 1 : 0);
+    gl.uniform1f(u.uHeroSurf, o.heroSurf ? 1 : 0);
+    gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
     gl.uniform1f(u.uCut, o.cut ?? 0.05); gl.uniform1f(u.uAOK, o.ao ?? 0.45); gl.uniform1f(u.uEdgeK, o.edge ?? 0.6);
@@ -507,23 +744,45 @@ Object.assign(AsciiRenderer.prototype, {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
     pass(v.lvl, ss, 0);
+    bind(5, v.lvl.tex[0], 'uLvl');
     pass(v.rt[0], ss * 2, 1); pass(v.rt[1], ss, 1); pass(v.rt[2], ss / 2, 1);
+    if (o.quarter) pass(v.rt[3], ss / 4, 1);
+    bind(5, null, 'uLvl');   // never leave the level map bound while the level pass writes it
+    gl.useProgram(v.resolve.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, v.lvl.tex[0]); gl.uniform1i(v.resolve.u.uLvl, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, v.lvlR.fb); gl.viewport(0, 0, this.cols, this.rows);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    // ---- wash: ground light and bloom, once per half cell
+    {
+      const w = v.wash, uw = v.washP.u;
+      gl.useProgram(v.washP.p); common(uw);
+      gl.uniform2f(uw.uWashRes, w.w, w.h); gl.uniform1f(uw.uSunBloom, o.sunBloom ?? 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, w.fb); gl.viewport(0, 0, w.w, w.h);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    }
     // ---- composite
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const c2 = v.comp, u2 = c2.u;
     gl.useProgram(c2.p);
     const b2 = common(u2);
-    b2(4, v.lvl.tex[0], 'uLvl');
-    v.rt.forEach((r, i) => { b2(5 + i * 3, r.tex[0], 'uA' + i); b2(6 + i * 3, r.tex[1], 'uB' + i); b2(7 + i * 3, r.tex[2], 'uC' + i); });
-    v.at.forEach((tx, i) => b2(14 + i, tx, 'uAt' + i));
-    gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
+    b2(4, v.lvlR.tex[0], 'uLvl');
+    v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
+    v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
+    b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
+    gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);
     gl.uniform1f(u2.uRaw, this.raw ? 1 : 0); gl.uniform1f(u2.uHalo, o.halo ?? 0.25); gl.uniform1f(u2.uGlow, e.glow ?? 1);
     gl.uniform1f(u2.uBloomBg, o.bloomBg ?? 0.6); gl.uniform1f(u2.uVignette, e.vignette ?? 0.45); gl.uniform1f(u2.uSunBloom, o.sunBloom ?? 0);
     gl.uniform1f(u2.uGrain, o.grain ?? 0); gl.uniform1f(u2.uTime, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // ---- the player's surface glyphs
+    if (o.heroSurf && !this.raw) this.drawSurfaceGlyphs(cam, o, rs);
     // ---- free glyphs
     let sp = this.scene.sprites && !this.raw ? this.scene.sprites(t) : [];
     if (!this.raw && this.v2Parts) {
