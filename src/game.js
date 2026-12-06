@@ -133,6 +133,10 @@ function pushOut(x, z, rad, solids) {
       // the player is drawn in quarter-size glyphs; grass and needles become free line strokes
       // the player is drawn in surface glyphs: rows of small glyphs that follow its form (?nosurf for the grid)
       sc.env.v2.heroSurf = !params.has('nosurf');
+      // the dark rim was for the grid-drawn player; around surface glyphs it reads as the world darkening
+      if (sc.env.v2.heroSurf) sc.env.v2.rim = 0; else delete sc.env.v2.rim;
+      // the lamp is small and is a light: tighter rows, and its glow carried into its glyphs
+      if (G.form === 'lamp') Object.assign(sc.env.v2, { surfPitch: [0.46, 0.4], surfGlyph: [0.52, 0.52], surfEmit: 2.2, surfGain: 1.8 });
       sc.env.v2.quarter = params.has('quarter');
       sc.env.v2.lines = !params.has('nolines');
       if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
@@ -232,9 +236,19 @@ function pushOut(x, z, rad, solids) {
     if (G.form === 'lamp') {
       // Idle: a slow bob, a pendulum sway, and after a while it turns to look about.
       // Moving: it leans into its drift, bobs quicker, and the red tassel trails and swings behind.
-      const bob = Math.sin(t * 1.7) * 0.08 + Math.sin(t * 0.63) * 0.04 + (moving ? Math.sin(t * 5.2) * 0.025 : 0);
-      const sway = Math.sin(t * 1.1) * 0.05 + st.roll * 0.6;
-      st.look += ((st.idle > 2.5 ? Math.sin((st.idle - 2.5) * 0.7) * 0.6 : 0) - st.look) * (1 - Math.exp(-2 * dt));
+      // idle: it breathes (a slow rise and fall with its light swelling at the top), sways on an unseen
+      // string, peers left and right, and every so often does a little hop and spins once to look around
+      const still = clamp(st.idle / 0.8, 0, 1);
+      const breath = Math.sin(st.idle * 1.6);
+      const ic = st.idle - 4.5, cyc = ic > 0 ? ic % 7 : -1;   // a 7-second idle loop after 4.5 s
+      const hop = cyc >= 0 && cyc < 1.1 ? Math.sin((cyc / 1.1) * Math.PI) : 0;
+      const spin = cyc >= 0.15 && cyc < 1.25 ? (1 - Math.cos(((cyc - 0.15) / 1.1) * Math.PI)) * Math.PI : 0;
+      const bob = Math.sin(t * 1.7) * 0.06 + Math.sin(t * 0.63) * 0.03 + (moving ? Math.sin(t * 5.2) * 0.025 : 0)
+        + still * (breath * 0.06 + hop * 0.32);
+      const sway = Math.sin(t * 1.1) * (0.05 + 0.04 * still) + st.roll * 0.6;
+      const peer = st.idle > 1.5 && !(cyc >= 0 && cyc < 1.4) ? Math.sin((st.idle - 1.5) * 0.9) * 0.7 : 0;
+      st.look += (peer - st.look) * (1 - Math.exp(-2.5 * dt));
+      G.hero.pulse = 1 + still * (0.18 * breath + 0.35 * hop);
       // the tassel is a damped pendulum driven by the lamp's acceleration, plus a trail while moving
       for (let q = 0; q < 2; q++) {
         const drive = q === 0 ? -aF * 0.05 - vF * 0.09 : aR * 0.05 + st.roll * 0.4;
@@ -245,7 +259,7 @@ function pushOut(x, z, rad, solids) {
       const ti = (v) => clamp(Math.round((v + 0.7) / 0.35), 0, 4);
       st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
       actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw + st.look), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
+      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
     } else if (G.form === 'person') {
       // walk and run cycles run on distance travelled, so feet do not slide; idle is a slow breathing loop
       const run = st.run > 0.5;
@@ -279,7 +293,7 @@ function pushOut(x, z, rad, solids) {
       m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.14 * st.lean - aF * 0.02 + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 1.1 + Math.sin(t * 0.9) * 0.03));
     }
     actor.model = m;
-    G.hero.p = [st.x, st.y, st.z];
+    G.hero.p = G.form === 'lamp' ? M4.xform(m, [0, 0, 0]) : [st.x, st.y, st.z];   // the lamp's light rides its bob and hop
     G.hero.yaw = st.yaw;
     if (glowLocal) G.hero.glow = M4.xform(m, glowLocal);
 

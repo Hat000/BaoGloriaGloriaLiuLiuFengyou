@@ -89,7 +89,7 @@ SCENES.yin = (() => {
     },
     lights(t) {
       const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + 0.15 * Math.sin(t * 7 + p[0])) }));
-      L.push({ p: flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23)) });
+      L.push({ p: flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], (1.1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23)) * (hero.pulse || 1)) });
       L.push({ p: V.add(boat, [0.4, 2.4, -0.2]), r: 4.0, c: [0.4, 0.9, 1.0] });
       return L;
     },

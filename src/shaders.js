@@ -21,6 +21,7 @@ uniform mat4 uVP;
 uniform mat4 uModel;
 uniform float uTime;
 uniform float uWind;
+uniform float uHero;   // the player: no wind sway (its animation moves it, and its surface glyphs sit on the unswayed mesh)
 out vec3 vPos; out vec3 vNor; out vec3 vCol; flat out int vMat; out float vAux; out float vAux2;
 ${MAT_GLSL}
 void main(){
@@ -28,7 +29,7 @@ void main(){
   int m = int(aMat.x + 0.5);
   float aux = aMat.y;
   // plants and cloth sway with the wind; aux is the sway weight for these materials
-  if (m == M_LEAF || m == M_BARK || m == M_CLOTH || m == M_GHOST || m == M_PAPER) {
+  if (uHero < 0.5 && (m == M_LEAF || m == M_BARK || m == M_CLOTH || m == M_GHOST || m == M_PAPER)) {
     float w = aux * uWind;
     p.x += w * (sin(uTime * 1.3 + p.z * 0.4 + p.x * 0.2) * 0.10 + sin(uTime * 2.9 + p.x * 1.7) * 0.03);
     p.z += w * sin(uTime * 1.1 + p.x * 0.3) * 0.05;

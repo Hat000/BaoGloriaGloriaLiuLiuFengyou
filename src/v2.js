@@ -524,7 +524,7 @@ precision highp float;
 layout(location=0) in vec3 aPos;      // local position on the mesh
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec2 aH;        // per-glyph hash, glyph scale (finer on faces and hands)
-uniform mat4 uVP, uModel; uniform vec2 uRes, uCell, uGrid, uOff, uGlyphPx; uniform sampler2D uD, uC, uS;
+uniform mat4 uVP, uModel; uniform vec2 uRes, uCell, uGrid, uOff, uGlyphPx; uniform sampler2D uD, uC, uS, uE; uniform float uEmitK;
 uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar, uTol, uGain, uInk, uLift;
 out vec2 vUV; out vec3 vCol; flat out float vG;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -540,10 +540,12 @@ void main(){
   float sceneD = D.r + D.g / 255.;
   float myD = clamp((dot(wp - uCamPos, uCamFwd) - uNear) / (uFar - uNear), 0., 1.);
   // visible if it is the nearest surface at its spot (mesh normals are not reliably outward, so no facing test)
-  bool vis = myD <= sceneD + uTol && texture(uS, guv).w > 0.9;
+  // grazing spots crowd glyphs together at the silhouette and pop in and out as the body moves: skip them
+  bool vis = myD <= sceneD + uTol && texture(uS, guv).w > 0.9 && abs(dot(n, uCamFwd)) > 0.2;
   // lift the lit colour: a small glyph covers little of its spot, so it has to carry more light than the
   // surface itself (a gamma lift keeps the dark side readable without flattening the light side)
-  vec3 c0 = texture(uC, guv).rgb;
+  // a light must read as a light: its own glow (the emissive buffer) is added to the glyph colour
+  vec3 c0 = texture(uC, guv).rgb + texture(uE, guv).rgb * uEmitK;
   vec3 c = pow(max(c0, vec3(0.)), vec3(uLift)) * uGain;
   c = max(mix(vec3(lum(c)), c, 1.45), vec3(0.));          // and keep its colour: the lift alone greys it
   float L = lum(c), h = aH.x;
@@ -675,7 +677,7 @@ Object.assign(AsciiRenderer.prototype, {
         const light = (o.key ?? 0) > 0.5;   // on 天间's light ground the glyphs keep their own colour, saturated, not lifted
         gl.uniform1f(u.uGain, o.surfGain ?? (light ? 1.0 : 1.5)); gl.uniform1f(u.uLift, o.surfLift ?? (light ? 1.0 : 0.42)); gl.uniform1f(u.uInk, light ? 1 : 0);
         const bt = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
-        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt');
+        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt'); bt(4, this.gb.tex[2], 'uE'); gl.uniform1f(u.uEmitK, o.surfEmit ?? 1.2);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       }
       gl.uniformMatrix4fv(u.uModel, false, a.model);
