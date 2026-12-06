@@ -190,6 +190,7 @@ function pushOut(x, z, rad, solids) {
     sc.env.fogDrift = 0;
     if (key === 'yin') {
       sc.env.grassWind = 0;
+      sc.env.v2.bigMats = [];   // the abyss past the cliffs: mist in small faint marks, not big floating glyphs
       sc.env.shadowWind = 0;  // swaying willows keep still shadows, so the ground under them does not flicker
       // lanterns, the bridge and the gate get a line of glyphs along their borders (?outline=)
       sc.env.v2.outline = params.has('outline') ? +params.get('outline') : 0.9;

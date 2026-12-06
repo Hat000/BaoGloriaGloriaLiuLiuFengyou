@@ -7,10 +7,31 @@ const SCENES = {};
 SCENES.yin = (() => {
   const riverZ = (x) => Math.sin(x * 0.17) * 1.1;
   const riverD = (x, z) => Math.abs(z - riverZ(x));
+  // the land is an island in the abyss: past its ragged rim it drops as a sheer cliff into the mist.
+  // edgeD > 0 inside, < 0 beyond the rim. Where the river crosses the rim the edge is straight (a waterfall).
+  const RIM_X = 15.5, RIM_Z = 13.2;
+  const edgeD = (x, z) => {
+    // a rounded rim (corners of radius 5), torn into bays and headlands; straight where the river spills
+    const rag = ((fbm(x * 0.2 + 2, z * 0.2 - 3) - 0.5) * 5 + (fbm(x * 0.8 + 9, z * 0.8) - 0.5) * 1.4) * smoothstep(1.5, 3.5, riverD(x, z));
+    const R = 5, qx = Math.abs(x) - (RIM_X - R), qz = z - (RIM_Z - R);
+    const sd = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - R;
+    return -sd + rag;
+  };
+  // a rocky shelf on the far bank (right), with a sheer face toward the river, like the hill in the reference
+  const shelf = (x, z) => smoothstep(4.2, 7.0, x) * smoothstep(12.5, 10.0, x + 0.0) * smoothstep(-4.6, -6.0, z + (fbm(x * 0.5, 7) - 0.5) * 1.4);
   const H = (x, z) => {
     let h = 0.4 + (fbm(x * 0.12 + 4, z * 0.12 + 9) - 0.5) * 1.0;
     h += smoothstep(6, 16, -z) * 1.6; // far bank rises into the mist
+    // a round hill on the near bank (left), and a lower knoll to the right of the start
+    h += 1.9 * Math.exp(-((x + 9.5) ** 2 + (z - 8.2) ** 2) / 9);
+    h += 0.9 * Math.exp(-((x - 8.5) ** 2 + (z - 9.5) ** 2) / 5);
+    // the shelf: a steep step up (2.6) that the lamp cannot climb from the river side
+    h += 2.6 * shelf(x, z) * smoothstep(0.0, 1.0, (x - 4.2) * 0.35 + 0.3);
+    // the land lifts a little toward the rim, then falls away
+    const ed = edgeD(x, z);
+    h += 0.6 * smoothstep(4, 0.5, ed) * smoothstep(-0.3, 0.5, ed);
     h -= 1.9 * smoothstep(4.4, 2.3, riverD(x, z));
+    h -= 16 * smoothstep(0.3, -1.1, ed);   // deep enough to vanish into the mist
     return h;
   };
   const WATER_Y = -0.35;
@@ -19,6 +40,7 @@ SCENES.yin = (() => {
   const hero = { p: lampPos.slice(), yaw: Math.PI * 0.85, live: false };
   const flameAt = () => V.add(hero.p, [0, hero.live ? 0.42 : 0.72, 0.0]);
   const solids = [];
+  const steep = (x, z) => Math.hypot(H(x + 0.2, z) - H(x - 0.2, z), H(x, z + 0.2) - H(x, z - 0.2)) / 0.4;
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);
   const boat = [-5.2, WATER_Y, riverZ(-5.2) + 0.3];
@@ -41,14 +63,17 @@ SCENES.yin = (() => {
     },
     build() {
       const mb = new MeshBuilder();
-      mb.terrain(H, -22, 22, -24, 16, 0.35,
-        (x, z) => V.lerp([0.07, 0.11, 0.1], [0.11, 0.12, 0.1], fbm(x * 0.2, z * 0.2)),
+      mb.terrain(H, -22, 22, -24, 16, 0.3,
+        (x, z) => steep(x, z) > 1.1
+          // cliff faces: dark rock in strata, a little lighter on each ledge
+          ? V.mul([0.2, 0.21, 0.22], 0.65 + 0.45 * fbm(x * 0.6, H(x, z) * 2.2) + 0.25 * (Math.sin(H(x, z) * 5.5 + fbm(x, z) * 2) > 0.6 ? 1 : 0))
+          : V.lerp([0.07, 0.11, 0.1], [0.11, 0.12, 0.1], fbm(x * 0.2, z * 0.2)),
         (x, z) => smoothstep(1.4, 0.6, Math.abs(x)) * smoothstep(5.2, 6.5, Math.abs(z)), // stone path to the bridge
-        null,
+        (x, z) => steep(x, z) > 1.1 ? MAT.STONE : MAT.GRASS,
         (x, z) => smoothstep(5.6, 4.0, riverD(x, z)) * (H(x, z) > WATER_Y + 0.15 ? 1 : 0));
       solids.length = 0;
       // water
-      mb.quad([-24, WATER_Y, 6], [24, WATER_Y, 6], [24, WATER_Y, -6], [-24, WATER_Y, -6], [0, 0, 0], MAT.WATER);
+      mb.quad([-RIM_X, WATER_Y, 6], [RIM_X, WATER_Y, 6], [RIM_X, WATER_Y, -6], [-RIM_X, WATER_Y, -6], [0, 0, 0], MAT.WATER);
       // paving on the path
       const r = rng(7);
       for (let z = 5.8; z < 14; z += 0.55) for (let x = -0.9; x <= 0.9; x += 0.6) {
@@ -178,6 +203,19 @@ SCENES.yin = (() => {
         if (!wet(x, z)) continue;
         out.push({ p: [x, WATER_Y + 0.05, z], c: V.mul([0.95, 0.12, 0.08], 0.95), ch: i % 3 ? ',' : "'", size: 0.55, rot: t * 0.3 + i, halo: 0.35 });
       }
+      // 5. waterfalls: where the river reaches the rim it pours over the cliff into the mist
+      for (const side of [-1, 1]) {
+        const xr = side * RIM_X;
+        for (let c = 0; c < 12; c++) {
+          const zc = riverZ(xr) - 2.2 + c * 0.4;
+          for (let d = 0; d < 9; d++) {
+            const sp = 1.4 + 0.6 * hash2(c, d + 7), u = ((t * sp * 0.35 + hash2(c, d) ) % 1);
+            const y = WATER_Y - u * u * 7.5, x = xr + side * (0.15 + u * 0.6);
+            const f = (1 - u) * (0.5 + 0.5 * hash2(c + 3, d)) * k;
+            out.push({ p: [x, y, zc + (hash2(c, d + 3) - 0.5) * 0.3], c: V.mul([0.5, 0.62, 0.66], f), ch: u < 0.15 ? '~' : (d % 3 ? '|' : ':'), size: 0.55, halo: 0.3 });
+          }
+        }
+      }
       // 4. paper money (纸钱): pale squares tumbling slowly down through the lamp's light
       if (hero.lp) {
         const [hx, hy, hz] = hero.lp;
@@ -200,7 +238,7 @@ SCENES.yin = (() => {
     game: {
       hero, solids, form: 'lamp',
       camera: { pitch: 0.56, yaw: 0.22, viewH: 10.5, lead: [0, 0, -1.6] },
-      bounds: [-13, 13, -13.6, 12],
+      bounds: [-15, 15, -13.6, 13],
       speed: 3.2, radius: 0.4,
       // the lamp floats a little above whatever is under it: ground, or the deck of the bridge
       ground(x, z) {
@@ -210,7 +248,11 @@ SCENES.yin = (() => {
       },
       surface(x, z) { return this.ground(x, z) - 0.8; },   // what lies under the lamp (ground life sits on it)
       // the river of forgetting can only be crossed on the bridge
-      blocked(x, z) { return !(Math.abs(x) < 0.85 && Math.abs(z) < 5.5) && H(x, z) < WATER_Y + 0.12; },
+      // ...and the lamp keeps back from the rim of the world and cannot climb a cliff face
+      blocked(x, z) {
+        if (Math.abs(x) < 0.85 && Math.abs(z) < 5.5) return false;
+        return H(x, z) < WATER_Y + 0.12 || edgeD(x, z) < 0.9 || steep(x, z) > 1.3;
+      },
       exits: [{ x: 0, z: -12.6, r: 1.2, to: 'yang', text: '穿过鬼门 · through the gate to 阳间' }],
     },
     labels: [],
