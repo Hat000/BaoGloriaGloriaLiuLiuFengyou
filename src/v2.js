@@ -776,7 +776,7 @@ Object.assign(AsciiRenderer.prototype, {
     v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
     v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
     b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
-    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform1f(u2.uBladeK, o.bladeK ?? 0.9); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform1f(u2.uBladeK, o.bladeK ?? 0.82); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
     gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);

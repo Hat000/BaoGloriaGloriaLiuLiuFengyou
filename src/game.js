@@ -140,7 +140,7 @@ function pushOut(x, z, rad, solids) {
       sc.env.v2.quarter = params.has('quarter');
       sc.env.v2.lines = !params.has('nolines');
       if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
-      if (params.get('bladeK')) sc.env.v2.bladeK = +params.get('bladeK');   // grass blade brightness (default 0.9)
+      if (params.get('bladeK')) sc.env.v2.bladeK = +params.get('bladeK');   // grass blade brightness (default 0.82)
       // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
       // glyphs and the glyph halos well down from the lookbook values (once per scene)
       const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : 0.35;
