@@ -414,7 +414,7 @@ void main(){
       // free line strokes: thin, longer than their cell, each at its own angle (grass blades, pine needles).
       // Each cell throws two blades of different length, lean and shade, so a field is a dense tangle.
       float th0 = float(g - 200) / 32. * 3.14159265;
-      vec2 nw = vec2(n) + uCamCw * sc;                       // world-keyed, so blades keep still as the view moves
+      vec2 nw = vec2(n) + vec2(uCamCw.x, -uCamCw.y) * sc;                       // world-keyed, so blades keep still as the view moves
       for (int b = 0; b < 2; b++) {
         float hb = hash12(nw * 1.7 + 3.1 + float(b) * 17.3), hc = hash12(nw * 2.3 + 9.7 + float(b) * 5.1);
         float th = th0 + (b == 0 ? 0. : (hb - 0.5) * 0.7);

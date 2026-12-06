@@ -201,7 +201,9 @@ class AsciiRenderer {
       const tr = V.dot(target, rt), tu = V.dot(target, up);
       const kr = Math.round(tr / pr), ku = Math.round(tu / pu);
       target = V.add(target, V.add(V.mul(rt, kr * pr - tr), V.mul(up, ku * pu - tu)));
-      this.resid = [(tr - kr * pr) / wppF, (tu - ku * pu) / wppF];
+      // whole device pixels only: a fractional shift spreads every 1-pixel blade over two pixels at half
+      // strength, so thin strokes dimmed and shimmered while the view moved
+      this.resid = [Math.round((tr - kr * pr) / wppF), Math.round((tu - ku * pu) / wppF)];
       this.camCell = [kr * S, ku * S];
     }
     const eye = V.sub(target, V.mul(f, D));
