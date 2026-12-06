@@ -250,9 +250,15 @@ void main(){
     // each blade leans its own way, and some cells keep only a fleck, so blades stand apart on the dark
     int ln = 200 + int(fract((th + (h - 0.5) * 0.9) / 3.14159265) * 32.) % 32;
     if (h2 > (uLines > 0.5 ? 0.88 : 0.7)) ln = ch(int[4](39, 44, 96, 46)[int(h * 3.99)]);
+    // where grass meets a path or a stone, it thins out into stray blades and flecks
+    bool edgeG = uLines > 0.5 && m == M_GRASS && (mats & ~(1 << M_GRASS)) != 0 && h > 0.45;
+    if (edgeG) ln = ch(int[4](39, 44, 96, 46)[int(h2 * 3.99)]);
     if (m == M_GRASS) { g = (line || uLines > 0.5) && tavg > 0.03 + 0.05 * h ? (uLines > 0.5 ? ln : sg) : (tavg > 0.03 ? ch(int[6](44, 39, 46, 59, 58, 96)[int(h2 * 5.99)]) : 0); fixedPick = true; }
     else if (m == M_ROOF) { g = line ? (tavg > 0.05 ? sg : ch(46)) : (tavg > 0.03 ? ch(int[4](46, 58, 39, 45)[int(h2 * 3.99)]) : 0); fixedPick = true; }
-    else if (m == M_BRUSH) { g = line ? (uLines > 0.5 ? ln : sg) : 0; fixedPick = true; }
+    // foliage: needle lines (codes 164-195): like grass blades, without the short under-layer or seed heads
+    else if (m == M_BRUSH) { g = line ? (uLines > 0.5 ? (ln >= 200 ? ln - 36 : ln) : sg) : 0; fixedPick = true; }
+    // planks: long grain strokes along the board
+    else if (line && m == M_PLANK && uLines > 0.5 && ln >= 200) { g = ln; fixedPick = true; }
     else if (line && tmax - tavg < 0.2) { g = sg; fixedPick = true; }
   }
   if (m == M_FLOWER) { g = ch(int[7](42, 111, 64, 37, 38, 43, 118)[int(sway * 6.99)]); fixedPick = true; }
@@ -263,6 +269,8 @@ void main(){
     for (int z = 0; z < 6; z++) T[z] = clamp(T[z] + 0.12 + w * 0.12, 0., 1.);
     if (lumc > 0.42 && dk) { g = ch(int[3](42, 43, 39)[int(h * 2.99)]); fixedPick = true; }
   }
+  // stone: now and then a thin dark crack across the face (codes 132-163)
+  if (uLines > 0.5 && m == M_STONE && !fixedPick && h2 > 0.9 && tavg > 0.08 && te[5] < 0.5) { g = 132 + int(h * 31.99); fixedPick = true; }
   if (!fixedPick) {
     float best = 1e9;
     float shapeK = smoothstep(0.03, 0.14, tmax - tavg);
@@ -407,20 +415,34 @@ void main(){
     else if (L == 2) { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
     else { A = texelFetch(uA3, n, 0); B = texelFetch(uB3, n, 0); }
     int g = int(A.a * 255. + 0.5);
-    if (g == 0 || (far_ && g < 200)) continue;
+    if (g == 0 || (far_ && g < 164)) continue;
     vec2 off = (B.rg - 0.5) * 2.;
     vec2 cs = uCell / sc;
-    if (g >= 200) {
+    if (g >= 132 && g < 164) {
+      // a thin dark crack across a stone face (codes 132-163)
+      float th = float(g - 132) / 32. * 3.14159265;
+      vec2 d = vec2(cos(th), -sin(th));
+      vec2 q = (cl - (vec2(n) + off) - 0.5) * cs;
+      float hl = cs.y * (0.25 + 0.2 * hash12(vec2(n) * 1.3 + 7.7));
+      float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
+      float sa = (1. - smoothstep(-0.05, 0.95, dist)) * 0.8;
+      if (sa > a) { a = sa; fg = A.rgb * 0.3; }
+      continue;
+    }
+    if (g >= 164) {
       // free line strokes: thin, longer than their cell, each at its own angle (grass blades, pine needles).
       // Each cell throws two blades of different length, lean and shade, so a field is a dense tangle.
-      float th0 = float(g - 200) / 32. * 3.14159265;
+      bool needle = g < 200;
+      float th0 = float(g - (needle ? 164 : 200)) / 32. * 3.14159265;
       vec2 nw = vec2(n) + vec2(uCamCw.x, -uCamCw.y) * sc;                       // world-keyed, so blades keep still as the view moves
-      for (int b = 0; b < 2; b++) {
+      for (int b = 0; b < 3; b++) {
         float hb = hash12(nw * 1.7 + 3.1 + float(b) * 17.3), hc = hash12(nw * 2.3 + 9.7 + float(b) * 5.1);
+        // b == 2: a third, short blade fills the lower layer
+        if (needle && b == 2) break;   // foliage keeps its two long needles; the short third blade is for grass
         float th = th0 + (b == 0 ? 0. : (hb - 0.5) * 0.7);
         vec2 d = vec2(cos(th), -sin(th));
         vec2 q = (cl - (vec2(n) + off) - 0.5 - (b == 0 ? vec2(0) : vec2(hc - 0.5, hb - 0.5) * 0.8)) * cs;
-        float hl = cs.y * (b == 0 ? 0.7 + 0.8 * hb : 0.45 + 0.6 * hc) * uLineLen;
+        float hl = cs.y * (b == 0 ? 0.7 + 0.8 * hb : (b == 1 ? 0.45 + 0.6 * hc : 0.22 + 0.25 * hc)) * uLineLen;
         float t = clamp(dot(q, d), -hl, hl), dist = length(q - d * t);
         float w = max(0.42, cs.x * 0.065);
         // blades thin and fade toward their tips
@@ -428,8 +450,16 @@ void main(){
         float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.55 + 0.45 * tip);
         vec3 bc = pow(A.rgb, vec3(0.85)) * (b == 0 ? 1.0 + 0.4 * hc : 0.7 + 0.35 * hb);   // thin lines carry more light
         bc = mix(bc, bc.gbr * vec3(0.9, 1.05, 0.8), (b == 1 && hc > 0.75) ? 0.35 : 0.);   // now and then a blade of another green
+        if (b == 2) bc *= 0.95;
         bc *= uBladeK;   // a touch darker than the surface colour (Fengyou: barely perceptible)
         if (sa > a) { a = sa; fg = bc; }
+        // a seed head now and then at the tip of a tall blade
+        if (b == 0 && hc > 0.86 && !needle) {
+          vec2 tipP = d * (d.y < 0. ? hl : -hl);
+          float sd = length(q - tipP) - 0.9;
+          float s2 = 1. - smoothstep(-0.5, 0.6, sd);
+          if (s2 > a) { a = s2; fg = mix(A.rgb, vec3(0.85, 0.78, 0.55), 0.35) * uBladeK * 1.15; }
+        }
       }
       continue;
     }

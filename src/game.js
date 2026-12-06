@@ -148,6 +148,39 @@ function pushOut(x, z, rad, solids) {
       const lg = v2.__lookGlow;
       v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
     }
+    // small life on the ground: pebbles, fallen petals and leaves, and a little drifting dust, as single
+    // glyphs off the grid (world-anchored, hidden by anything in front)
+    if (!sc.__life && !params.has('nolife')) {
+      const [b0, b1, b2, b3] = G.bounds, pal = {
+        yin: { bits: [["'", [0.62, 0.12, 0.1]], [',', [0.55, 0.1, 0.09]], ['.', [0.32, 0.32, 0.34]], ['o', [0.24, 0.24, 0.26]]], dust: [0.5, 0.62, 0.62] },
+        yang: { bits: [[',', [0.85, 0.52, 0.18]], ['`', [0.78, 0.42, 0.16]], ["'", [0.9, 0.3, 0.22]], ['.', [0.55, 0.52, 0.46]], ['o', [0.45, 0.43, 0.38]]], dust: [0.7, 0.62, 0.42] },
+        tian: { bits: [["'", [0.86, 0.42, 0.5]], [',', [0.8, 0.36, 0.44]], ['`', [0.82, 0.62, 0.22]], ['.', [0.55, 0.5, 0.6]]], dust: [1, 0.96, 0.88] },
+      }[key === 'yangday' ? 'yang' : key] || { bits: [['.', [0.3, 0.3, 0.3]]], dust: [0.6, 0.6, 0.6] };
+      const bits = [];
+      for (let i = 0; bits.length < 700 && i < 8000; i++) {
+        const x = b0 + hash2(i, 41) * (b1 - b0), z = b2 + hash2(i, 43) * (b3 - b2);
+        if (G.blocked(x, z)) continue;
+        const [ch, c] = pal.bits[Math.floor(hash2(i, 47) * pal.bits.length)];
+        const y = (G.surface || G.ground).call(G, x, z);
+        bits.push({ x, z, y, ch, c, rot: (hash2(i, 53) - 0.5) * 2.4, size: 0.45 + hash2(i, 59) * 0.15 });
+      }
+      const base = sc.sprites;
+      sc.__life = true;
+      sc.sprites = (t) => {
+        const out = base ? base(t) : [];
+        for (const b of bits) {
+          out.push({ p: [b.x, b.y + 0.05, b.z], c: b.c, ch: b.ch, size: b.size, rot: b.rot, ink: true, halo: 0.9 });
+        }
+        for (let i = 0; i < 24; i++) {   // dust drifting in the light
+          const ph = hash2(i, 61) * 40, life = (t * 0.05 + hash2(i, 67)) % 1;
+          const x = st.x + (hash2(i, 71) - 0.5) * 16 + Math.sin(t * 0.3 + ph) * 0.8;
+          const z = st.z + (hash2(i, 73) - 0.5) * 12 + Math.cos(t * 0.23 + ph) * 0.8;
+          const y = st.y + 0.3 + life * 2.2;
+          out.push({ p: [x, y, z], c: pal.dust.map((v) => v * 0.55 * Math.sin(life * Math.PI)), ch: '.', size: 0.4, halo: 0.25 });
+        }
+        return out;
+      };
+    }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
     R.loadScene(sc);

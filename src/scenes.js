@@ -123,6 +123,7 @@ SCENES.yin = (() => {
         if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) g = Math.max(g, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
         return g + 0.8;
       },
+      surface(x, z) { return this.ground(x, z) - 0.8; },   // what lies under the lamp (ground life sits on it)
       // the river of forgetting can only be crossed on the bridge
       blocked(x, z) { return !(Math.abs(x) < 0.85 && Math.abs(z) < 5.5) && H(x, z) < WATER_Y + 0.12; },
       exits: [{ x: 0, z: -12.6, r: 1.2, to: 'yang', text: '穿过鬼门 · through the gate to 阳间' }],
@@ -363,6 +364,7 @@ SCENES.yang = (() => {
       bounds: [-12.5, 12.5, -12, 10],
       speed: 2.6, radius: 0.35,
       ground: (x, z) => H(x, z),
+      surface: (x, z) => H(x, z),
       blocked: () => false,
       // the lantern on its stick, in the person's own frame (x right, z forward, already scaled)
       glowLocal: [0.42, 1.37, 1.12],
@@ -507,6 +509,7 @@ SCENES.tian = (() => {
       speed: 4.2, radius: 0.6,
       // the pig glides a little above the steps, so it rises as it climbs toward the hall
       ground: (x, z) => clamp((z0 - z) / run, 0, N) * rise + 2.6 + (z < topZ ? 0.4 : 0),
+      surface: (x, z) => clamp((z0 - z) / run, 0, N) * rise + (z < topZ ? 0.4 : 0),
       blocked: () => false,
       exits: [{ x: 0, z: topZ - 2.6, r: 1.6, to: 'yin', text: '归 · back down to 阴间' }],
     },
