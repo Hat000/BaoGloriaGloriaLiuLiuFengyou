@@ -48,6 +48,8 @@ SCENES.yin = (() => {
 
   return {
     title: '阴间', subtitle: 'The River of Forgetting',
+    // the shape of the land, for the story's 人间 (the same river, seen in the mortal world)
+    geo: { H, riverZ, riverD, edgeD, steep, WATER_Y, RIM_X, RIM_Z, lanterns, lilyAt },
     camera: { target: [0.4, 0.9, 2.2], pitch: 0.56, yaw: 0.22, viewH: 10.5 },
     shadowBox: { center: [0, 0, 0], half: 22 },
     env: {
@@ -84,7 +86,8 @@ SCENES.yin = (() => {
         if (r() < 0.2) continue;
         mb.box([x + r.range(-0.08, 0.08), H(x, z) + 0.02, z], [0.5, 0.08, 0.45], V.mul(C.stoneDark, r.range(0.7, 1.1)), MAT.STONE);
       }
-      mb.with(M4.translate(0, WATER_Y + 0.25, 0), () => archBridge(mb, 11, 2.0, 1.5));
+      // the story swaps in its own bridge (wooden planks, some of them rotten): see src/story-cast.js
+      if (this.bridgeFn) this.bridgeFn(mb, WATER_Y + 0.25); else mb.with(M4.translate(0, WATER_Y + 0.25, 0), () => archBridge(mb, 11, 2.0, 1.5));
       lanterns.forEach((p) => { mb.with(M4.translate(...p), () => stoneLantern(mb, C.cyanFire, 0.9)); solids.push({ x: p[0], z: p[2], r: 0.45 }); });
       solids.push({ x: -1.8, z: -12.5, r: 0.4 }, { x: 1.8, z: -12.5, r: 0.4 });
       mb.with(M4.translate(0, H(0, -12.5), -12.5), () => gate(mb, 3.6, 3.6, C.lacquer));
@@ -168,7 +171,7 @@ SCENES.yin = (() => {
         }
       }
       // 2. wandering souls: pale figures drift from the fields to the bridge and over it, and fade into the mist
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < (this.noWander ? 0 : 6); i++) {
         const T = 46, life = ((t + hash2(i, 81) * T) % T) / T;
         const sx = (hash2(i, 83) - 0.5) * 18, sz = 7 + hash2(i, 85) * 4;
         // from the field to the foot of the bridge (first half), then across it toward the gate
