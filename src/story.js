@@ -252,7 +252,11 @@ const Story = (() => {
     if (mini && mini.key) { mini.key(k); return; }
     if (dlg || cardRes || titleRes) { if (k === ' ' || k === 'e' || k === 'enter') advance(); return; }
     if (locked()) return;
-    if (k === ' ' && S.world === 'yin' && S.jy === 0 && !S.fall) { S.jv = 4.3; S.jy = 0.0001; }
+    if (k === ' ' && S.world === 'yin' && !S.fall) {
+      if (S.jy === 0) { S.jv = 4.3; S.jy = 0.0001; S.air = 1; }
+      // the 判官's gift: a second jump in the air rides a gust of 阴风 and glides down slowly
+      else if (S.canFly && S.air === 1) { S.air = 2; S.jv = 5.2; S.glide = true; toast('阴风起', 1); }
+    }
     if (k === 'e' && S.near) S.near.fn();
   }
   function onLoad(key, sc, G) {
@@ -310,7 +314,15 @@ const Story = (() => {
     ui.fade.style.opacity = fadeNow.toFixed(3);
     if (mini && mini.step) mini.step(dt);
     // the lamp's hop (space): a little arc over the gaps
-    if (!S.fall && S.jy > 0) { S.jy += S.jv * dt; S.jv -= 11 * dt; if (S.jy <= 0) { S.jy = 0; S.jv = 0; } }
+    if (!S.fall && S.jy > 0) {
+      S.jy += S.jv * dt;
+      // gliding: gravity is gentle once it starts to come down, so the lamp floats a long way
+      S.jv -= (S.glide && S.jv < 0 ? 3.2 : 11) * dt;
+      if (S.glide) S.jv = Math.max(S.jv, -1.4);
+      if (S.jy <= 0) { S.jy = 0; S.jv = 0; S.air = 0; S.glide = false; }
+    }
+    // wind marks streaming off the gliding lamp
+    if (S.glide && S.world === 'yin' && A) for (let k = 0; k < 2; k++) bits.push({ x: A.st.x + (Math.random() - 0.5) * 0.8, y: A.st.y + S.jy + 0.2, z: A.st.z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 0.6, vy: -0.6, vz: 0.4, t: 1.9, ch: Math.random() < 0.5 ? '~' : '-', col: [0.55, 0.85, 0.9], size: 0.55, water: true });
     if (S.fall) stepFall(dt);
     A.st.jy = S.jy;
   }
@@ -364,6 +376,12 @@ const Story = (() => {
     // the judge waits with a mark over his head until he has spoken
     const H = SCENES.yin.geo.H;
     if (!S.metJudge || S.judgeCalls) S.sprites.push({ p: [JUDGE_AT.x, H(JUDGE_AT.x, JUDGE_AT.z) + 2.75 + Math.sin(t * 3) * 0.06, JUDGE_AT.z], c: [1.0, 0.3, 0.2], ch: '!', size: 1.1, halo: 0.8 });
+    // carrying 防腐木: red arrows over every hole that still needs mending
+    if (S.planksHint && S.inv.good > 0) for (const sp of SPOTS) if (sp.state === 'broken') {
+      const y = Y0 + BRIDGE.deck(sp.zc);
+      S.sprites.push({ p: [0, y + 1.1 + Math.sin(t * 3) * 0.08, sp.zc], c: [1.0, 0.25, 0.15], ch: 'v', size: 1.2, halo: 0.9 });
+      S.sprites.push({ p: [0, y + 1.5 + Math.sin(t * 3) * 0.08, sp.zc], c: [1.0, 0.25, 0.15], ch: '|', size: 0.9, halo: 0.6 });
+    }
     // fresh planks glint once the player knows what they are for
     if (S.planksHint) GOOD.forEach((g, i) => { if (!g.got) S.sprites.push({ p: [g.x, H(g.x, g.z) + 0.6 + Math.sin(t * 2 + i) * 0.05, g.z], c: [1.0, 0.45, 0.25], ch: 'v', size: 0.7, halo: 0.6 }); });
     S.sprites.push(...splashes(t));
@@ -498,7 +516,7 @@ const Story = (() => {
     if (S.soulFalls >= 2 && !S.planksHint) {
       S.planksHint = true;
       await talk([[null, '桥边散落着几块好木材——上了桐油的防腐木。'], [null, '把它们捡起来，换掉桥上烂掉的木板，亡魂就能走过去了。']]);
-      hint('<b>E</b> 拾起防腐木 · 走到破洞旁 <b>E</b> 换上');
+      hint('找到发光的防腐木，按 <b>E</b> 拾起');
       updateYinTask();
     }
   }
@@ -538,11 +556,14 @@ const Story = (() => {
       ['判官', '你攥着的东西，本官都看见了。工牌、账本、图纸——收好，往后用得着。'],
       ['判官', '这座桥，近来不太平。有五个亡魂过不来，困在对岸。'],
       ['判官', '你是引魂灯。回去，把他们一个一个接过来。'],
+      ['判官', '本官赐你一阵阴风。跳起来以后，在空中再跳一次——便能乘风飞上一程。'],
     ]);
+    S.canFly = true;
+    await titleCard('获得 · 阴风', '空中再按 空格 · 二段跳，乘风滑翔', 0.6);
     S.soulsOut = true;
     souls.forEach((s) => { if (actors['soul' + s.i]) actors['soul' + s.i].hidden = false; });
     updateYinTask();
-    hint('回到对岸 · 走近亡魂，它会跟着你');
+    hint('回到对岸 · 走近亡魂，它会跟着你 · 空中再按 <b>空格</b> 乘风飞');
     // each soul: meet it on the near bank, it follows
     for (const s of souls) {
       S.acts = S.acts.filter((a) => !a.soul);
@@ -552,14 +573,17 @@ const Story = (() => {
     // fresh planks: pick up, then mend
     GOOD.forEach((g) => S.acts.push({ x: g.x, z: g.z, r: 1.3, text: '拾起防腐木', cond: () => S.planksHint && !g.got, fn: () => {
       g.got = true; actors['good' + g.i].hidden = true; S.inv.good++; renderBag(); toast('拾得 · 防腐木');
+      hint('带着防腐木走上桥，站在红色箭头标出的破洞边，按 <b>E</b> 换上');
+      if (!S.repairTold) { S.repairTold = true; talk([[null, '拿到一块防腐木。'], [null, '走上桥，到破洞边上（红色箭头标着的地方），按 E，把烂木板换下来。']]); }
     } }));
     SPOTS.forEach((sp) => {
-      for (const side of [1, -1]) S.acts.push({ x: 0, z: sp.zc + side * 0.62, r: 0.5, text: '换上防腐木', cond: () => sp.state === 'broken' && S.inv.good > 0 && S.planksHint, fn: () => {
+      for (const side of [1, -1]) S.acts.push({ x: 0, z: sp.zc + side * 0.8, r: 0.65, text: '换上防腐木', cond: () => sp.state === 'broken' && S.inv.good > 0 && S.planksHint, fn: () => {
         sp.state = 'fixed'; actors['spot' + sp.i0].mesh = spotMesh(sp, 'fresh'); S.inv.good--; renderBag();
         const n = SPOTS.filter((x) => x.state === 'fixed').length;
         toast(n === 3 ? '桥修好了' : '换上了防腐木');
+        if (n < 3) hint(S.inv.good > 0 ? '还有破洞 · 带着防腐木去红色箭头处，按 <b>E</b>' : `还差 ${3 - n} 块 · 去找发光的防腐木（按 <b>E</b> 拾起）`);
         updateYinTask();
-        if (n === 3) { hint(''); talk([[null, '三处烂木板都换掉了。这回，亡魂走得过去了。']]); }
+        if (n === 3) { hint('回到对岸，接亡魂过桥'); talk([[null, '三处烂木板都换掉了。这回，亡魂走得过去了。']]); }
       } });
     });
   }
