@@ -195,8 +195,8 @@ function pushOut(x, z, rad, solids) {
       sc.env.v2.outline = params.has('outline') ? +params.get('outline') : 0.9;
       sc.env.v2.outlineMats = ['STONE', 'WOOD', 'METAL', 'PLANK', 'ROOF'];
       // the lamp reveals the world: finer glyphs around it (?reveal= radius, 0 for off)
-      const rv = params.has('reveal') ? +params.get('reveal') : 3.2;
-      sc.env.v2.reveal = rv > 0 ? { p: null, r: rv } : null;
+      const rv = params.has('reveal') ? +params.get('reveal') : 4.5;
+      sc.env.v2.reveal = rv > 0 ? { p: null, r: rv, q: params.has('revealQ') ? +params.get('revealQ') : 0 } : null;
       // finer ground: a glyph-scale texture, and detailed spots drop to half-size glyphs sooner
       sc.env.groundDetail = params.has('gd') ? +params.get('gd') : 0.6;
       sc.env.v2.autoFine = params.has('af') ? +params.get('af') : 0.12;

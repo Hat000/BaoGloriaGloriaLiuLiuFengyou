@@ -117,7 +117,7 @@ uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
 uniform float uFill, uFloor, uHero, uQuarter, uLines, uHeroSurf, uOutline;
-uniform int uOutMask; uniform vec4 uReveal;
+uniform int uOutMask; uniform vec4 uReveal; uniform float uRevealQ;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -183,11 +183,13 @@ void main(){
       bool tall = m == M_BARK || m == M_BRUSH || m == M_LEAF;
       if (tall && rq.y < 0.) rq.y *= 0.4;
       // a soft, ragged edge: a wide per-cell dither (keyed to the world, so it holds still)
-      float rd = length(rq) + (hash12(vec2(ci + ivec2(uCamC.x, -uCamC.y))) - 0.5) * 0.55;
-      if (rd < 1.05) lv = 1.;
+      // half-size cells thin out gradually from the middle to well past the rim, so there is no line to see
+      float rd = length(rq), hr = hash12(vec2(ci + ivec2(uCamC.x, -uCamC.y)));
+      if (hr > smoothstep(0.35, 1.25, rd)) lv = 1.;
       // quarter-size only where there is detail to draw (edges, stones, planks), never on an even patch
       bool bold = m == M_FLOWER || m == M_LILY || m == M_GRASS;
-      if (rd < 0.62 && !bold && detail > uAutoFine * 0.7) heroLv = 1.;
+      // (Fengyou: the heart was too much; quarter-size is off unless asked for, ?revealQ=)
+      if (rd < uRevealQ && !bold && detail > uAutoFine * 1.5) heroLv = 1.;
     }
     if (heroLv > 0.5) lv = 1.;
     oA = vec4(lv, detail, heroLv, 1); oB = vec4(0); oC = vec4(0);
@@ -495,6 +497,7 @@ void main(){
         bc = mix(bc, bc.gbr * vec3(0.9, 1.05, 0.8), (b == 1 && hc > 0.75) ? 0.35 : 0.);   // now and then a blade of another green
         if (b == 2) bc *= 0.95;
         bc *= uBladeK;   // a touch darker than the surface colour (Fengyou: barely perceptible)
+        if (L >= 2) bc *= 0.72;   // finer cells throw more blades: each one dimmer, so a patch keeps its brightness
         if (sa > a) { a = sa; fg = bc; }
         // a seed head now and then at the tip of a tall blade
         if (b == 0 && hc > 0.86 && !needle) {
@@ -512,7 +515,7 @@ void main(){
     lf = clamp(lf, vec2(0.5) / cs, 1. - vec2(0.5) / cs);
     vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + lf) / vec2(${V2_COLS}., ${V2_ROWS}.);
     vec2 s = L == 0 ? texture(uAt0, uv).rg : (L == 1 ? texture(uAt1, uv).rg : texture(uAt2, uv).rg);   // quarter-size reuses the half-size atlas
-    if (s.r > a) { a = s.r; fg = A.rgb; }
+    if (s.r > a) { a = s.r; fg = A.rgb * (L >= 2 ? 0.8 : 1.); }   // packed fine glyphs overlap: a little dimmer each
     if (s.g > halo) { halo = s.g; hcol = A.rgb; litK = B.b; }
   }
   // the ground is a smooth wash of the scene's light (the per-cell two-tone ground of round 9 is retired:
@@ -817,7 +820,7 @@ Object.assign(AsciiRenderer.prototype, {
     gl.uniform1f(u.uQuarter, o.quarter ? 1 : 0); gl.uniform1f(u.uLines, o.lines ? 1 : 0);
     gl.uniform1f(u.uHeroSurf, o.heroSurf ? 1 : 0);
     gl.uniform1f(u.uOutline, o.outline ?? 0); gl.uniform1i(u.uOutMask, (o.outlineMats || []).reduce((a, k) => a | (1 << MAT[k]), 0));
-    gl.uniform4fv(u.uReveal, this.revealCells || [0, 0, 0, 0]);
+    gl.uniform4fv(u.uReveal, this.revealCells || [0, 0, 0, 0]); gl.uniform1f(u.uRevealQ, (o.reveal && o.reveal.q) || 0);
     gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
@@ -837,7 +840,7 @@ Object.assign(AsciiRenderer.prototype, {
     pass(v.lvl, ss, 0);
     bind(5, v.lvl.tex[0], 'uLvl');
     pass(v.rt[0], ss * 2, 1); pass(v.rt[1], ss, 1); pass(v.rt[2], ss / 2, 1);
-    if (o.quarter || this.revealCells) pass(v.rt[3], ss / 4, 1);
+    if (o.quarter || (this.revealCells && o.reveal.q)) pass(v.rt[3], ss / 4, 1);
     bind(5, null, 'uLvl');   // never leave the level map bound while the level pass writes it
     gl.useProgram(v.resolve.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, v.lvl.tex[0]); gl.uniform1i(v.resolve.u.uLvl, 0);
