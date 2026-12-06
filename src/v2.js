@@ -570,9 +570,9 @@ void main(){
   vec4 D = texture(uD, guv);
   float sceneD = D.r + D.g / 255.;
   float myD = clamp((dot(aPos - uCamPos, uCamFwd) - uNear) / (uFar - uNear), 0., 1.);
-  float vis = myD <= sceneD + 0.004 ? 1. : 0.;
+  float vis = (aGS.y < 0. || myD <= sceneD + 0.004) ? 1. : 0.;   // negative size: drawn over everything
   float r = aGS.z; mat2 R = mat2(cos(r), sin(r), -sin(r), cos(r));
-  vec2 half_ = uCell * aGS.y * 1.6;                // room for the halo around the glyph
+  vec2 half_ = uCell * abs(aGS.y) * 1.6;                // room for the halo around the glyph
   vec2 o = R * (q * half_);
   gl_Position = vec4((px + o) / (uRes * 0.5), 0., vis > 0.5 && cp.w > 0. ? 1. : -1.);
   vUV = q * 1.6; vCol = aCol; vG = aGS.x; vAdd = aGS.w;
@@ -891,7 +891,7 @@ Object.assign(AsciiRenderer.prototype, {
     }
     if (sp.length) {
       const arr = new Float32Array(sp.length * 11);
-      sp.forEach((s, i) => arr.set([...s.p, ...s.c, s.halo ?? 0.5, V2_CHARS.indexOf(s.ch), s.size ?? 1, s.rot ?? 0, s.ink ? 0 : 1], i * 11));
+      sp.forEach((s, i) => arr.set([...s.p, ...s.c, s.halo ?? 0.5, V2_CHARS.indexOf(s.ch), (s.size ?? 1) * (s.top ? -1 : 1), s.rot ?? 0, s.ink ? 0 : 1], i * 11));
       const pp = v.sprite, us = pp.u;
       gl.useProgram(pp.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, v.sb); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);

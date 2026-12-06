@@ -172,7 +172,7 @@ const Story = (() => {
     const v = S.inv, rows = [];
     if (S.world === 'ren' || v.silver) rows.push(`<div class="row"><span>银子</span><b class="${S.bagFlash === 'silver' ? 'flash' : ''}">${v.silver} 两</b></div>`);
     if (v.good) rows.push(`<div class="row"><span>防腐木</span><b>x ${v.good}</b></div>`);
-    if (v.rot) rows.push(`<div class="row"><span>腐木</span><b class="${S.bagFlash === 'rot' ? 'flash' : ''}">x ${v.rot}</b></div>`);
+    if (v.rot) rows.push(`<div class="row"><span>木头</span><b class="${S.bagFlash === 'rot' ? 'flash' : ''}">x ${v.rot}</b></div>`);
     if (v.clues.length) rows.push(`<div class="row clues"><span>线索</span><b>${v.clues.map((c) => `<a data-clue="${c}">${CLUE[c].name}</a>`).join(' ')}</b></div>`);
     ui.bag.hidden = !rows.length;
     ui.bag.querySelector('.body').innerHTML = rows.join('');
@@ -601,8 +601,8 @@ const Story = (() => {
     await talk([
       ['判官', '五个，都齐了。'],
       ['判官', '楚柳、洛淌、采椌、崴峤、桦朷——都死在同一座桥上。你说巧不巧？'],
-      ['判官', '去阳间吧，引魂灯。去看看这座桥是怎么修起来的。'],
-      ['判官', '也去看看，你是谁。'],
+      ['判官', '引魂灯，你在这桥边守了这么久，可还记得自己是谁？'],
+      ['判官', '回阳间走一趟吧。'],
     ]);
     task(''); hint('');
     await titleCard('第一关 · 完', '五个亡魂，都已过桥', 1.0);
@@ -631,14 +631,20 @@ const Story = (() => {
     for (const [who, at, on] of [['shi', REN.shi, S.shiWaits], ['zheng', REN.zheng, S.zhengWaits]]) {
       if (on && S.key !== 'renNight') S.sprites.push({ p: [at[0], g.ground(...at) + 2.7 + Math.sin(t * 3) * 0.06, at[1]], c: [1.0, 0.75, 0.3], ch: '!', size: 1.1, halo: 0.6 });
     }
-    if (S.logsOut) logs.forEach((l, i) => { if (!l.got) S.sprites.push({ p: [l.x, g.ground(l.x, l.z) + 0.8 + Math.sin(t * 2 + i) * 0.05, l.z], c: [0.75, 0.85, 0.4], ch: 'v', size: 0.7, halo: 0.4 }); });
+    // arrows over the logs ride above the pine tops and are never hidden by them
+    if (S.logsOut) logs.forEach((l, i) => {
+      if (l.got) return;
+      const y = g.ground(l.x, l.z) + 4.2 + Math.sin(t * 2 + i) * 0.08;
+      S.sprites.push({ p: [l.x, y, l.z], c: [1.0, 0.8, 0.35], ch: 'v', size: 1.3, halo: 0.7, top: true });
+      S.sprites.push({ p: [l.x, y + 0.55, l.z], c: [1.0, 0.8, 0.35], ch: '|', size: 1.0, halo: 0.5, top: true });
+    });
     if (S.siteWaits) S.sprites.push({ p: [REN.site[0], g.ground(...REN.site) + 1.6 + Math.sin(t * 3) * 0.06, REN.site[1]], c: [1.0, 0.75, 0.3], ch: 'v', size: 1.0, halo: 0.6 });
     // the rotten logs are picked up by walking over them
     if (S.logsOut && !locked()) for (const l of logs) {
       if (l.got || Math.hypot(st.x - l.x, st.z - l.z) > 1.0) continue;
       l.got = true; actors['log' + l.i].hidden = true; S.inv.rot++; S.bagFlash = 'rot'; renderBag();
-      task(`腐木木头收集数量 <b>(${S.inv.rot}/5)</b>`);
-      toast(`腐木 +1`);
+      task(`木头收集数量 <b>(${S.inv.rot}/5)</b>`);
+      toast(`木头 +1`);
     }
     if (S.key === 'renNight') stepVictims(dt, t);
     S.sprites.push(...splashes(t)); stepBits(dt);
@@ -653,12 +659,12 @@ const Story = (() => {
     S.inv.good = 0; renderBag();
     if (!S.fast) {
       await titleCard('第二关 · 人间', '河边 · 桥还没有修', 1.2);
-      await talk([[null, '河水声。太阳晒在脸上。这一回，你有了手和脚。'], [null, '河上还没有桥。岸边堆着一垛上好的防腐木。'], [null, '怀里硬硬的——是那块工牌。']]);
+      await talk([[null, '河水声。太阳晒在脸上。这一回，你有了手和脚。'], [null, '河上还没有桥。岸边堆着一垛上好的防腐木。'], [null, '腰间系着一块木牌，被手磨得发亮。']]);
       await showClue('badge');
       await talk([['达怀澹', '达怀澹……修桥总管……'], ['达怀澹', '原来这座桥，是我修的。']]);
       await talk([
         ['征芝嫣', '达怀澹！莫负我睁只眼与毕炙炎对你的信任！此桥关系两镇百姓，务必尽心修建。'],
-        ['毕炙炎', '（闭着一只眼，点了点头。）'],
+        ['毕炙炎', '（捋着胡子，点了点头。）'],
       ]);
     }
     hint('<b>WASD</b> / <b>方向键</b> 走动 · <b>Shift</b> 快走');
@@ -667,7 +673,7 @@ const Story = (() => {
     await until(() => Math.hypot(A.st.x - REN.shi[0], A.st.z - REN.shi[1]) < 2.4 && !locked());
     S.shiWaits = false; hint('');
     await talk([['史淮', '啪！——这位爷，留步。'], ['史淮', '你这木头可以卖个好价格，那边就有收木头的。']]);
-    await card({ title: '任务', cls: 'tasks', body: '<ol><li><b>任务一</b>　通过谈判，给旁边的木头卖个好价钱</li><li><b>任务二</b>　另外寻找木头</li><li><b>任务三</b>　去改图纸，把桥搭起来</li></ol>' });
+    await card({ title: '任务一', cls: 'rule', body: '<p>通过谈判，给旁边的木头卖个好价钱。</p>' });
     task('');
     await task1();
     await task2();
@@ -684,7 +690,7 @@ const Story = (() => {
     yao.target = null; yao.yaw = yawTo(yao.x, yao.z, A.st.x, A.st.z);
     S.lock.cut = false;
     await talk([['姚沐透', '（盯着那垛防腐木，眼睛发光）'], ['姚沐透', '您这木头好啊，卖吗？'], ['达怀澹', '卖卖！']]);
-    await card({ title: '【 防止砍价！】', cls: 'rule', body: '<p>姚沐透抡起斧子，要<b>砍</b>价了。</p><p>疯狂点击<b>「抬」</b>，把价钱<b>抬</b>上去！</p><p class="sm">斧子举起来的时候抬一下，能把这一斧顶回去。</p>' });
+    await card({ title: '【 防止砍价！】', cls: 'rule', body: '<p>姚沐透抡起斧子，要<b>砍</b>价了。</p><p>疯狂点击<b>「抬」</b>，把价钱<b>抬</b>上去！</p><p class="sm">斧子举起来的时候抬一下，能把这一斧挡回去。</p>' });
     let price = 0;
     for (;;) {
       price = await runMini(StoryGames.haggle({ start: 120, target: 500, time: 30 }));
@@ -697,23 +703,29 @@ const Story = (() => {
     const t0 = S.time;
     await until(() => { S.inv.silver = Math.round(price * Math.min(1, (S.time - t0) / 1.2)); renderBag(); return S.time - t0 >= 1.2; });
     S.bagFlash = null; renderBag();
-    await talk([['姚沐透', '痛快！这垛木头归我了。'], ['达怀澹', '（掂了掂钱袋。可桥……拿什么修？）']]);
+    await talk([['姚沐透', '痛快！这垛木头归我了。'], ['达怀澹', '好说，好说。']]);
     yao.carry = true; S.pileGone = true;
     yao.target = REN.yaoFrom.slice();
     await wait(2.5);
   }
   async function task2() {
-    await card({ title: '任务二', cls: 'rule', body: '<p>去森林里寻找木头。</p><p class="sm">桥头左边的松林里，横着几根没人要的烂木头。</p>' });
+    task('回去找史淮');
+    S.shiWaits = true;
+    await until(() => Math.hypot(A.st.x - REN.shi[0], A.st.z - REN.shi[1]) < 2.4 && !locked());
+    S.shiWaits = false; task('');
+    await talk([['史淮', '恭喜这位爷！'], ['史淮', '桥还得修不是？桥头左边的松林里横着几根木头，没人要，捡来便是，一文钱不花。']]);
+    await card({ title: '任务二', cls: 'rule', body: '<p>去森林里寻找木头。</p><p class="sm">桥头左边的松林里，木头上方有箭头标着。</p>' });
     S.logsOut = true;
     logs.forEach((l) => { if (actors['log' + l.i]) actors['log' + l.i].hidden = false; });
-    task(`腐木木头收集数量 <b>(${S.inv.rot}/5)</b>`);
+    task(`木头收集数量 <b>(${S.inv.rot}/5)</b>`);
     hint('走到木头上就能捡起');
     await until(() => S.inv.rot >= 5 && !locked());
     yao.hidden = true; yao.carry = false;
     hint(''); task('');
-    await titleCard('【 任务成功！】', '行囊里：腐木 x 5', 0.6);
+    await titleCard('【 任务成功！】', '行囊里：木头 x 5', 0.6);
     S.bagFlash = null; renderBag();
-    await talk([['达怀澹', '腐木就腐木。刷层漆，谁看得出来？']]);
+    await talk([['史淮', '木头齐了。图纸您带着呢，照着搭便是。']]);
+    await card({ title: '任务三', cls: 'rule', body: '<p>照着图纸，把桥搭起来。</p>' });
   }
   async function task3() {
     task('根据图纸搭建桥<br><span class="sm">去桥头</span>');
@@ -722,7 +734,7 @@ const Story = (() => {
       S.acts.push({ id: 'site', x: REN.site[0], z: REN.site[1], r: 1.6, text: '按图纸搭桥', cond: () => S.siteWaits, fn: res });
     });
     S.siteWaits = false; task('');
-    await card({ title: '【 七巧板 】', cls: 'rule', body: '<p>照着改过的图纸，把七块木料拼成一座桥。</p><p class="sm">拖动木料 · 滚轮 / 右键 / R 旋转 · F 翻面</p>' });
+    await card({ title: '【 七巧板 】', cls: 'rule', body: '<p>照着图纸，把七块木料拼成一座桥。</p><p class="sm">拖动木料 · 滚轮 / 右键 / R 旋转 · F 翻面</p>' });
     await runMini(StoryGames.tangram());
     S.inv.rot = 0; renderBag();
     await titleCard('【 任务成功！】', '桥 · 搭好了', 0.6);
@@ -730,7 +742,7 @@ const Story = (() => {
     await new Promise((r) => A.go('renBridge', r));
     A.place(0.9, -7.2, 0.15);
     await wait(1.2);
-    await talk([['征芝嫣', '达怀澹！这桥修得真不错！不愧是咱们镇上的第一聪明人！果然没辜负我和毕炙炎对你的期望！'], ['毕炙炎', '（闭着一只眼，笑了。）']]);
+    await talk([['征芝嫣', '达怀澹！这桥修得真不错！不愧是咱们镇上的第一聪明人！果然没辜负我和毕炙炎对你的期望！'], ['毕炙炎', '（捋着胡子，笑了。）']]);
     await wait(0.6);
   }
 
@@ -812,6 +824,7 @@ const Story = (() => {
         <tr><td>达怀澹</td><td>大坏蛋</td></tr>
         <tr><td>征芝嫣 · 毕炙炎</td><td>睁只眼 · 闭只眼</td></tr>
         <tr><td>姚沐透</td><td>要木头</td></tr>
+        <tr><td>史淮</td><td>使坏</td></tr>
         <tr><td>楚柳 · 洛淌 · 采椌 · 崴峤 · 桦朷</td><td>出溜 · 落汤 · 踩空 · 崴脚 · 滑倒</td></tr>
       </table>
       <pre class="orn">- - -=&lt;&gt;=- - -   . - ~ - .   - - -=&lt;&gt;=- - -</pre>

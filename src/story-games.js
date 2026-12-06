@@ -203,6 +203,10 @@ const StoryGames = (() => {
     ['S', [[4, 0], [4, 2], [5, 1]]], ['S', [[4, 2], [6, 2], [5, 1]]],
     ['Q', [[4 - R2 / 2, 2], [4 + R2 / 2, 2], [4 + R2 / 2, 2 + R2], [4 - R2 / 2, 2 + R2]]], ['P', [[-2, 0], [0, 0], [1, 1], [-1, 1]]],
   ].map(([k, v]) => ({ k, v, c: cen(v), filled: false }));
+  // sample points over the silhouette: any arrangement that covers it counts
+  const SIL_V = [], SIL_PTS = [];
+  for (const sl of SLOTS) for (const q of sl.v) if (!SIL_V.some((w) => Math.hypot(w[0] - q[0], w[1] - q[1]) < 1e-6)) SIL_V.push(q);
+  for (let y = 0.05; y < 3.6; y += 0.1) for (let x = -2.05; x < 8.1; x += 0.1) if (SLOTS.some((sl) => inside(sl.v, x, y))) SIL_PTS.push([x, y]);
   function cen(v) { return [v.reduce((a, p) => a + p[0], 0) / v.length, v.reduce((a, p) => a + p[1], 0) / v.length]; }
   function inside(v, x, y) {
     let s = false;
@@ -259,11 +263,33 @@ const StoryGames = (() => {
       }
       return false;
     }
+    // free placement: pull the nearest corner onto a blueprint corner or a neighbour's corner
+    function cornerSnap(p) {
+      const v = verts(p), targets = SIL_V.slice();
+      for (const q of pieces) if (q !== p) targets.push(...verts(q));
+      let best = null;
+      for (const [x, y] of v) for (const [tx, ty] of targets) {
+        const d = Math.hypot(tx - x, ty - y);
+        if (d < 0.35 && (!best || d < best.d)) best = { d, dx: tx - x, dy: ty - y };
+      }
+      if (best) { p.x += best.dx; p.y += best.dy; }
+    }
+    function coverage() {
+      const pv = pieces.map(verts);
+      let n = 0;
+      for (const [x, y] of SIL_PTS) if (pv.some((v) => inside(v, x, y))) n++;
+      return n / SIL_PTS.length;
+    }
+    function check() {
+      st.cov = coverage();
+      if (!st.win && st.cov >= 0.97) { st.win = true; pieces.forEach(flash); }
+    }
+    function drop(p) { if (!trySnap(p)) cornerSnap(p); check(); }
     function unsnap(p) { if (p.slot) { p.slot.filled = false; p.slot = null; } }
     const flashes = [];
     function flash(p) { flashes.push({ p, t: 0 }); }
-    function rotate(p, d = 1) { if (!p || st.win) return; unsnap(p); p.rot = (p.rot + d + 8) % 8; trySnap(p); dirty = true; }
-    function flipP(p) { if (!p || st.win) return; unsnap(p); p.flip = !p.flip; trySnap(p); dirty = true; }
+    function rotate(p, d = 1) { if (!p || st.win) return; unsnap(p); p.rot = (p.rot + d + 8) % 8; drop(p); dirty = true; }
+    function flipP(p) { if (!p || st.win) return; unsnap(p); p.flip = !p.flip; drop(p); dirty = true; }
     function hintOne() {
       // lay one piece in its place (for anyone stuck)
       for (const p of pieces) {
@@ -276,7 +302,7 @@ const StoryGames = (() => {
             if (v.every(([x, y]) => s.v.some(([sx, sy]) => Math.hypot(x + dx - sx, y + dy - sy) < 0.05))) {
               p.rot = r; p.flip = !!f; p.x = dx; p.y = dy; p.slot = s; s.filled = true; flash(p);
               if (SLOTS.every((q2) => q2.filled)) st.win = true;
-              dirty = true; return;
+              check(); dirty = true; return;
             }
           }
         }
@@ -327,8 +353,8 @@ const StoryGames = (() => {
       g.cjk(boardR + 3, 1, '木料', '#c8a46a', 1.1);
       const hlp = ['拖动 · 摆放', '滚轮 / 右键 / R · 旋转', 'F · 翻面', 'H · 提示一块'];
       hlp.forEach((h, i) => g.cjk(boardR + 3, 3 + i, h, '#6a7a82', 0.7));
-      const n = SLOTS.filter((s) => s.filled).length;
-      g.put(3, R - 2, `[${'#'.repeat(n)}${'-'.repeat(7 - n)}] ${n}/7`, '#9fd0e8');
+      const pc = st.win ? 100 : Math.min(99, Math.floor((st.cov || 0) * 100)), n = Math.round(pc / 10);
+      g.put(3, R - 2, `[${'#'.repeat(n)}${'-'.repeat(10 - n)}] ${pc}%`, '#9fd0e8');
       if (st.win) { const m = '成了！'; g.cjk(Math.floor(boardR / 2) - g.cjkW(m, 2) / 2, 6, m, '#ffe2a8', 2); }
       dirty = false;
     }
@@ -344,7 +370,7 @@ const StoryGames = (() => {
     return {
       cover: true,
       mount(container, cb) {
-        el = container; done = cb; g = makeGrid(el); g.fit(); layout();
+        el = container; done = cb; g = makeGrid(el); g.fit(); layout(); check();
         const bar = document.createElement('div');
         bar.className = 'minibar';
         bar.innerHTML = '<button type="button" data-a="rot">[ 旋转 ]</button><button type="button" data-a="flip">[ 翻面 ]</button><button type="button" data-a="hint">[ 提示 ]</button>';
@@ -374,7 +400,7 @@ const StoryGames = (() => {
           const [x, y] = toU(e.offsetX, e.offsetY);
           st.drag.x = x + st.dx; st.drag.y = y + st.dy; st.moved++; dirty = true;
         });
-        const up = () => { if (st.drag) { trySnap(st.drag); st.drag = null; dirty = true; } };
+        const up = () => { if (st.drag) { drop(st.drag); st.drag = null; dirty = true; } };
         g.cv.addEventListener('pointerup', up); g.cv.addEventListener('pointercancel', up);
         g.cv.addEventListener('wheel', (e) => { e.preventDefault(); rotate(pick(e.offsetX, e.offsetY) || st.sel, e.deltaY > 0 ? 1 : -1); }, { passive: false });
         addEventListener('resize', () => { if (g) { g.fit(); dirty = true; } });

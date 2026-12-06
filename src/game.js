@@ -152,7 +152,10 @@ function pushOut(x, z, rad, solids) {
       const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : (yin ? 0.2 : 0.35);
       // 阴间 only (Fengyou): everything but the lamp is darker with less glow, so the lamp's own glow makes it special
       v2.worldK = params.has('dim') ? +params.get('dim') : (yin ? 0.72 : 1);
-      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : 0);
+      // 人间 (story): the person gets a faint aura and brighter glyphs so it reads against busy ground (Fengyou)
+      const ren = key.startsWith('ren');
+      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : ren ? 0.06 : 0);
+      if (ren && G.form === 'person') v2.surfGain = params.has('sgain') ? +params.get('sgain') : 1.9;
       if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
       const lg = v2.__lookGlow;
       v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
