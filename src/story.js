@@ -370,37 +370,72 @@ const Story = (() => {
   }
   function fall(s) {
     const first = s.state === 'hidden';
-    S.fall = { t: 0, s, first, depth: A.st.y - (WATER_Y - 0.9), splashed: false };
+    S.fall = { t: 0, s, first, y0: A.st.y, depth: A.st.y - (WATER_Y - 1.1), splashT: -1, busy: false, x: A.st.x, z: A.st.z };
     S.lock.fall = true;
     if (first) { s.state = 'broken'; actors['spot' + s.i0].mesh = spotMesh(s, 'broken'); }
-    for (let k = 0; k < 10; k++) bits.push({ x: (hash2(k, s.i0) - 0.5) * 1.6, y: Y0 + BRIDGE.deck(s.zc), z: s.zc + (hash2(k, 7) - 0.5) * 0.4, vy: 0.5 + hash2(k, 3), t: 0, ch: k % 2 ? '/' : '\\' });
+    toast(first ? '咔——嚓！' : '扑通——', 1.6);
+    // the planks burst: shards and splinters fly up and tumble into the river
+    const y = Y0 + BRIDGE.deck(s.zc);
+    for (let k = 0; k < 26; k++) bits.push({ x: (hash2(k, s.i0) - 0.5) * 1.7, y: y + 0.05, z: s.zc + (hash2(k, 7) - 0.5) * 0.5,
+      vx: (hash2(k, 11) - 0.5) * 2.2, vy: 1.2 + hash2(k, 3) * 2.6, vz: (hash2(k, 13) - 0.5) * 1.2, t: 0,
+      ch: ['=', '/', '\\', '-', '.', "'"][k % 6], col: k % 6 > 3 ? [0.6, 0.55, 0.48] : [0.75, 0.6, 0.45], size: k % 6 < 2 ? 0.8 : 0.6 });
   }
   const bits = [], splash = [];
   function splashes(t) {
     const out = [];
-    for (const b of bits) out.push({ p: [b.x, b.y, b.z], c: [0.55, 0.45, 0.38], ch: b.ch, size: 0.55, rot: b.t * 5, halo: 0.1 });
+    for (const b of bits) out.push({ p: [b.x, b.y, b.z], c: b.col || [0.55, 0.45, 0.38], ch: b.ch, size: b.size || 0.55, rot: b.t * 5, halo: b.water ? 0.5 : 0.15 });
     for (const s of splash) {
-      const u = s.t / 1.2;
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * TAU, r = 0.2 + u * 1.2;
-        out.push({ p: [s.x + Math.cos(a) * r, WATER_Y + 0.05 + Math.sin(u * Math.PI) * 0.3 * (k % 2), s.z + Math.sin(a) * r * 0.7], c: V.mul(s.col || [0.6, 0.8, 0.85], 1 - u), ch: k % 3 ? '~' : 'o', size: 0.55, halo: 0.4 });
+      if (s.t < 0) continue;
+      const u = s.t / 1.6, f = 1 - u;
+      // two rings spreading over the water, and a white crown where it went in
+      for (const [rk, n] of [[1, 18], [0.55, 12]]) for (let k = 0; k < n; k++) {
+        const a = (k / n) * TAU + rk, r = (0.25 + u * 1.9) * rk;
+        out.push({ p: [s.x + Math.cos(a) * r, WATER_Y + 0.05, s.z + Math.sin(a) * r * 0.75], c: V.mul(s.col || [0.7, 0.9, 0.95], f * (rk === 1 ? 1 : 0.7)), ch: k % 3 ? '~' : 'o', size: 0.6, halo: 0.5 });
+      }
+      if (u < 0.35) for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU;
+        out.push({ p: [s.x + Math.cos(a) * 0.3, WATER_Y + 0.15 + Math.sin(u / 0.35 * Math.PI) * 0.5, s.z + Math.sin(a) * 0.25], c: V.mul([0.9, 1, 1], 1 - u / 0.35), ch: k % 2 ? '*' : "'", size: 0.6, halo: 0.6 });
       }
     }
     return out;
   }
+  // a column of spray thrown up where something hits the water
+  function spray(x, z, col) {
+    splash.push({ x, z, t: 0, col });
+    for (let k = 0; k < 30; k++) {
+      const a = hash2(k, 31) * TAU, sp = 0.4 + hash2(k, 37) * 1.4;
+      bits.push({ x, y: WATER_Y + 0.1, z, vx: Math.cos(a) * sp, vy: 2.5 + hash2(k, 41) * 3.5, vz: Math.sin(a) * sp * 0.7, t: 0, water: true,
+        ch: ['|', "'", '.', ':', '!'][k % 5], col: col || [0.8, 0.95, 1.0], size: 0.72 });
+    }
+  }
   function stepBits(dt) {
-    for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.vy -= 9 * dt; b.y += b.vy * dt; if (b.y < WATER_Y || b.t > 2) bits.splice(i, 1); }
-    for (let i = splash.length - 1; i >= 0; i--) { splash[i].t += dt; if (splash[i].t > 1.2) splash.splice(i, 1); }
+    for (let i = bits.length - 1; i >= 0; i--) {
+      const b = bits[i]; b.t += dt; b.vy -= 9 * dt; b.y += b.vy * dt; b.x += (b.vx || 0) * dt; b.z += (b.vz || 0) * dt;
+      if (b.y < WATER_Y || b.t > 3) bits.splice(i, 1);
+    }
+    for (let i = splash.length - 1; i >= 0; i--) { splash[i].t += dt; if (splash[i].t > 1.6) splash.splice(i, 1); }
   }
   async function stepFall(dt) {
     const f = S.fall;
+    if (f.busy) return;   // the world is dark: the lamp is being put back on the bank
     f.t += dt;
-    S.jy = -Math.min(f.depth, 7 * f.t * f.t);
-    if (!f.splashed && A.st.y + S.jy < WATER_Y + 0.1) { f.splashed = true; splash.push({ x: A.st.x, z: A.st.z, t: 0 }); }
-    if (f.t > 1.1 && !f.busy) {
+    // 1. the plank gives: the lamp hangs and shudders for a moment
+    const HANG = 0.45;
+    if (f.t < HANG) {
+      S.jy = -0.08 * (f.t / HANG);
+      A.st.tumble = Math.sin(f.t * 60) * 0.12 * (f.t / HANG);
+    } else {
+      // 2. it drops through the hole, tumbling, its light going down with it; 3. it sinks
+      const u = f.t - HANG, drop = 4.5 * u * u;
+      const toWater = f.y0 - WATER_Y;
+      if (f.splashT < 0 && drop >= toWater) { f.splashT = f.t; spray(f.x, f.z); }
+      S.jy = f.splashT < 0 ? -drop : -(toWater + Math.min(1.1, (f.t - f.splashT) * 0.9));
+      A.st.tumble = Math.min(2.4, u * 3.2);
+    }
+    if (f.splashT > 0 && f.t - f.splashT > 1.3) {
       f.busy = true;
       await blackout(true);
-      S.jy = 0;
+      S.jy = 0; S.jv = 0; A.st.tumble = 0;
       A.place(0.2, 6.5, Math.PI);
       if (f.first) {
         S.inv.clues.push(f.s.clue); renderBag();
@@ -453,7 +488,7 @@ const Story = (() => {
   }
   async function soulFalls(s) {
     s.state = 'falling'; s.ft = 0;
-    splash.push({ x: s.x, z: s.z, t: -0.4 });
+    const sx = s.x, sz = s.z; wait(0.45).then(() => spray(sx, sz, [0.7, 0.85, 0.9]));
     S.soulFalls++;
     caption(`${s.name}：啊——！`, 2);
     await wait(1.5);
@@ -707,7 +742,7 @@ const Story = (() => {
         if (v.phase === 'sink') { y = H0 - Math.min(0.5, u * 1.2) - Math.max(0, u - 0.9) ** 2 * 7; rx = Math.min(0.5, u * 0.6); }
         if (v.phase === 'twist') { rz = Math.sin(u * 9) * 0.25 * Math.max(0, 1 - u) + (u > 1 ? Math.min(1.5, (u - 1) * 2.5) : 0); x -= u > 1 ? Math.min(1.4, (u - 1) * 1.8) : 0; y = H0 - Math.max(0, u - 1.5) ** 2 * 6; }
         if (v.phase === 'slip') { rx = -Math.min(1.5, u * 4); y = H0 + Math.sin(Math.min(1, u * 2) * Math.PI) * 0.4 - Math.max(0, u - 0.9) ** 2 * 6; x += u > 0.9 ? Math.min(1.5, (u - 0.9) * 1.5) : 0; }
-        if (!v.splashed && y < WATER_Y) { v.splashed = true; splash.push({ x, z, t: 0, col: [0.5, 0.6, 0.65] }); }
+        if (!v.splashed && y < WATER_Y) { v.splashed = true; spray(x, z, [0.5, 0.62, 0.68]); }
         if (y < WATER_Y - 1.5) { v.on = false; v.done = true; }
       }
       a.mesh = m;

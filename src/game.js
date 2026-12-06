@@ -336,7 +336,7 @@ function pushOut(x, z, rad, solids) {
       const ti = (v) => clamp(Math.round((v + 0.7) / 0.35), 0, 4);
       st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
       actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
-      m = M4.chain(M4.translate(st.x, st.y + bob + jy, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
+      m = M4.chain(M4.translate(st.x, st.y + bob + jy, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04 + (st.tumble || 0)));
       // its shadow stays put while it idles: a shadow swaying on the ground re-cut the ground's glyphs
       actor.shadowModel = M4.chain(M4.translate(st.x, st.y + Math.min(0, jy), st.z), M4.rotY(st.yaw));
     } else if (G.form === 'person') {
