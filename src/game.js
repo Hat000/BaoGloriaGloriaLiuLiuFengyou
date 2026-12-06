@@ -185,6 +185,15 @@ function pushOut(x, z, rad, solids) {
         return out;
       };
     }
+    // a still world: mist holds its place, and distance fog is measured from a fixed point (the start)
+    sc.env.fogDrift = 0;
+    if (key === 'yin') {
+      sc.env.grassWind = 0;   // 阴间's ground holds still; trees, water, lilies and ghosts still move
+      // finer ground: a glyph-scale texture, and detailed spots drop to half-size glyphs sooner
+      sc.env.groundDetail = params.has('gd') ? +params.get('gd') : 0.6;
+      sc.env.v2.autoFine = params.has('af') ? +params.get('af') : 0.12;
+    }
+    if (!sc.env.fogRef) { const hm = G.home || G.hero.p; sc.env.fogRef = [hm[0], hm[1], hm[2]]; }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
     R.loadScene(sc);

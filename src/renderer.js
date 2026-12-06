@@ -239,7 +239,9 @@ class AsciiRenderer {
     gl.uniform3fv(u.uFogCol, F.col); gl.uniform4fv(u.uFog, [F.base, F.density, F.distStart, F.distEnd]);
     gl.uniform1f(u.uFogAmt, F.amt); gl.uniform1f(u.uDistFogAmt, F.distAmt);
     gl.uniform1f(u.uExposure, e.exposure || 1.6);
-    gl.uniform3fv(u.uTarget, cam.target);
+    // distance fog is measured from a fixed point in the game (env.fogRef), not the moving camera,
+    // so the far ground does not change glyphs every time the camera steps
+    gl.uniform3fv(u.uTarget, e.fogRef || cam.target); gl.uniform1f(u.uFogDrift, e.fogDrift ?? 1); gl.uniform1f(u.uGrassWind, e.grassWind ?? 1); gl.uniform1f(u.uGroundDetail, e.groundDetail ?? 0);
     gl.uniform3fv(u.uWaterCol, e.water ? e.water.col : [0, 0, 0]); gl.uniform1f(u.uWaterY, e.water ? e.water.y : -99);
     gl.uniform3fv(u.uDirtCol, e.dirt || [0.2, 0.15, 0.1]);
     const fl = e.flowers || { a: [1, 1, 1], b: [1, 1, 1], density: 0 };
