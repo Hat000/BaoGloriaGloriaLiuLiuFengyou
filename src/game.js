@@ -89,7 +89,9 @@ function pushOut(x, z, rad, solids) {
   } catch (e) { /* system fonts */ }
 
   let R;
-  try { R = new AsciiRenderer(canvas, { dpr: parseFloat(params.get('dpr')) || undefined }); }
+  // the game draws at up to 1.5 device pixels per CSS pixel: the final composite is the costliest pass and its
+  // cost grows with the square of this, while glyphs stay crisp (?dpr=2 for full retina sharpness)
+  try { R = new AsciiRenderer(canvas, { dpr: parseFloat(params.get('dpr')) || Math.min(window.devicePixelRatio || 1, 1.5) }); }
   catch (e) { const er = document.getElementById('error'); er.hidden = false; er.textContent = e.message; return; }
   R.snap = !params.has('nosnap');   // ?nosnap shows what the camera looks like without the fix
 
@@ -387,7 +389,8 @@ function pushOut(x, z, rad, solids) {
   const fixedT = params.has('still') ? parseFloat(params.get('t') || '4') : null;
   window.__game = { st, keys, step, pushOut, SCENES, go: (k) => { actor = load(k); }, R, get cur() { return cur; } }; // for tests
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    // a slow frame still moves the world by the real time it took (up to 0.1 s), so speed stays even
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
     t += dt;
     if (pending) { fade = Math.min(1, fade + dt * 2.5); if (fade >= 1) { actor = load(pending); pending = null; } }
     else fade = Math.max(0, fade - dt * 1.6);

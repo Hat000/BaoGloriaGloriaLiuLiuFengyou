@@ -63,7 +63,7 @@ SCENES.yin = (() => {
     },
     build() {
       const mb = new MeshBuilder();
-      mb.terrain(H, -22, 22, -24, 16, 0.3,
+      mb.terrain(H, -18.5, 18.5, -24, 16, 0.33,   // past the rim only enough for the cliffs to fall into the mist
         (x, z) => steep(x, z) > 1.1
           // cliff faces: dark rock in strata, a little lighter on each ledge
           ? V.mul([0.2, 0.21, 0.22], 0.65 + 0.45 * fbm(x * 0.6, H(x, z) * 2.2) + 0.25 * (Math.sin(H(x, z) * 5.5 + fbm(x, z) * 2) > 0.6 ? 1 : 0))

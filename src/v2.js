@@ -454,13 +454,13 @@ void main(){
     if (n.x < 0 || n.y < 0 || n.x >= gl.x || n.y >= gl.y) continue;
     ivec2 nb = L == 0 ? n * 2 : (L == 1 ? n : (L == 2 ? n / 2 : n / 4));
     if (levelAt(nb) != L) continue;
-    vec4 A, B;
-    if (L == 0) { A = texelFetch(uA0, n, 0); B = texelFetch(uB0, n, 0); }
-    else if (L == 1) { A = texelFetch(uA1, n, 0); B = texelFetch(uB1, n, 0); }
-    else if (L == 2) { A = texelFetch(uA2, n, 0); B = texelFetch(uB2, n, 0); }
-    else { A = texelFetch(uA3, n, 0); B = texelFetch(uB3, n, 0); }
+    // the glyph first; its offsets only once we know it draws here
+    vec4 A;
+    if (L == 1) A = texelFetch(uA1, n, 0); else if (L == 2) A = texelFetch(uA2, n, 0); else if (L == 0) A = texelFetch(uA0, n, 0); else A = texelFetch(uA3, n, 0);
     int g = int(A.a * 255. + 0.5);
     if (g == 0 || (far_ && g < 164)) continue;
+    vec4 B;
+    if (L == 1) B = texelFetch(uB1, n, 0); else if (L == 2) B = texelFetch(uB2, n, 0); else if (L == 0) B = texelFetch(uB0, n, 0); else B = texelFetch(uB3, n, 0);
     vec2 off = (B.rg - 0.5) * 2.;
     vec2 cs = uCell / sc;
     if (g >= 132 && g < 164) {
@@ -484,6 +484,7 @@ void main(){
         float hb = hash12(nw * 1.7 + 3.1 + float(b) * 17.3), hc = hash12(nw * 2.3 + 9.7 + float(b) * 5.1);
         // b == 2: a third, short blade fills the lower layer
         if (needle && b == 2) break;   // foliage keeps its two long needles; the short third blade is for grass
+        if (far_ && b > 0) break;      // only the long first blade reaches two rows away
         float th = th0 + (b == 0 ? 0. : (hb - 0.5) * 0.7);
         vec2 d = vec2(cos(th), -sin(th));
         vec2 q = (cl - (vec2(n) + off) - 0.5 - (b == 0 ? vec2(0) : vec2(hc - 0.5, hb - 0.5) * 0.8)) * cs;
