@@ -372,7 +372,7 @@ const V2_COMP_FS = `#version 300 es
 precision highp float; precision highp int;
 ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uA1, uB1, uA2, uB2, uA3, uB3, uAt0, uAt1, uAt2, uWash0, uWash1;
-uniform float uSoft, uCrisp, uPack, uRim, uLineLen;
+uniform float uSoft, uCrisp, uPack, uRim, uLineLen, uBladeK;
 uniform vec2 uRes, uCell, uGrid, uOff, uCamCw;
 uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
@@ -428,6 +428,7 @@ void main(){
         float sa = (1. - smoothstep(w - 0.5, w + 0.5, dist)) * (0.55 + 0.45 * tip);
         vec3 bc = pow(A.rgb, vec3(0.85)) * (b == 0 ? 1.0 + 0.4 * hc : 0.7 + 0.35 * hb);   // thin lines carry more light
         bc = mix(bc, bc.gbr * vec3(0.9, 1.05, 0.8), (b == 1 && hc > 0.75) ? 0.35 : 0.);   // now and then a blade of another green
+        bc *= uBladeK;   // a touch darker than the surface colour (Fengyou: barely perceptible)
         if (sa > a) { a = sa; fg = bc; }
       }
       continue;
@@ -775,7 +776,7 @@ Object.assign(AsciiRenderer.prototype, {
     v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
     v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
     b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
-    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform1f(u2.uBladeK, o.bladeK ?? 0.9); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
     gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);
