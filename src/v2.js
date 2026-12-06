@@ -177,12 +177,17 @@ void main(){
     float heroLv = (heroN > 3.5 && uQuarter > 0.5) ? 1. : 0.;
     // the lamp reveals the world: close to it every cell drops to half-size glyphs, and in its heart to
     // quarter-size (flowers keep their bold marks). Beyond its reach the world keeps its coarser grain.
-    if (uReveal.z > 0. && heroN < 0.5 && m != M_FLOWER && m != M_LILY && m != M_VOID) {
+    if (uReveal.z > 0. && heroN < 0.5 && m != M_VOID) {
       vec2 rq = (vec2(ci) + 0.5 - uReveal.xy) / uReveal.zw;
-      float rd = length(rq) + (hash12(vec2(ci + ivec2(uCamC.x, -uCamC.y))) - 0.5) * 0.18;
-      if (rd < 1.) lv = 1.;
+      // trees stand up out of the ground: their reach goes higher up the screen than the ground's
+      bool tall = m == M_BARK || m == M_BRUSH || m == M_LEAF;
+      if (tall && rq.y < 0.) rq.y *= 0.4;
+      // a soft, ragged edge: a wide per-cell dither (keyed to the world, so it holds still)
+      float rd = length(rq) + (hash12(vec2(ci + ivec2(uCamC.x, -uCamC.y))) - 0.5) * 0.55;
+      if (rd < 1.05) lv = 1.;
       // quarter-size only where there is detail to draw (edges, stones, planks), never on an even patch
-      if (rd < 0.7 && m != M_GRASS && detail > uAutoFine * 0.7) heroLv = 1.;
+      bool bold = m == M_FLOWER || m == M_LILY || m == M_GRASS;
+      if (rd < 0.62 && !bold && detail > uAutoFine * 0.7) heroLv = 1.;
     }
     if (heroLv > 0.5) lv = 1.;
     oA = vec4(lv, detail, heroLv, 1); oB = vec4(0); oC = vec4(0);
