@@ -382,7 +382,7 @@ ${V2_COMMON}
 uniform sampler2D uLvl, uA0, uB0, uA1, uB1, uA2, uB2, uA3, uB3, uAt0, uAt1, uAt2, uWash0, uWash1;
 uniform float uSoft, uCrisp, uPack, uRim, uLineLen, uBladeK;
 uniform vec2 uRes, uCell, uGrid, uOff, uCamCw;
-uniform float uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
+uniform float uWorldK, uRaw, uHalo, uGlow, uBloomBg, uVignette, uSunBloom, uGrain, uTime;
 out vec4 o;
 ${GLSL_NOISE}
 // 0 = double-size, 1 = base, 2 = half-size, 3 = quarter-size (the player); resolved once per cell in V2_RESOLVE_FS
@@ -500,7 +500,7 @@ void main(){
   outc += (hash12(p + fract(uTime) * 13.) - 0.5) * uGrain;
   vec2 vq = p / uRes - 0.5;
   outc *= 1. - uVignette * smoothstep(0.25, 0.85, length(vq * vec2(1.0, 1.15)));
-  o = vec4(outc, 1.);
+  o = vec4(outc * uWorldK, 1.);   // the world (not the player's surface glyphs, drawn later) can be dimmed
 }`;
 
 // free glyphs: instanced quads anchored in the world, hidden by nearer geometry
@@ -556,7 +556,7 @@ layout(location=0) in vec3 aPos;      // local position on the mesh
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec2 aH;        // per-glyph hash, glyph scale (finer on faces and hands)
 uniform mat4 uVP, uModel; uniform vec2 uRes, uCell, uGrid, uOff, uGlyphPx; uniform sampler2D uD, uC, uS, uE; uniform float uEmitK;
-uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar, uTol, uGain, uInk, uLift;
+uniform vec3 uCamPos, uCamFwd; uniform float uNear, uFar, uTol, uGain, uInk, uLift, uHaloR;
 out vec2 vUV; out vec3 vCol; flat out float vG;
 float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main(){
@@ -592,21 +592,23 @@ void main(){
   vec3 ink = clamp(cs * mix(0.55, 0.95, smoothstep(0.1, 0.5, fc)), 0., 1.);
   if (uInk > 0.5 && fc < 0.3) g = h < 0.5 ? 61 : 111;
   vCol = uInk > 0.5 ? ink : min(c, vec3(1.));
-  gl_Position = vec4((px + q * uGlyphPx * 0.5 * max(aH.y, 0.75)) / (uRes * 0.5), 0., vis && cp.w > 0. ? 1. : -1.);
-  vUV = q; vG = float(g - 32);
+  gl_Position = vec4((px + q * uGlyphPx * 0.5 * max(aH.y, 0.75) * uHaloR) / (uRes * 0.5), 0., vis && cp.w > 0. ? 1. : -1.);
+  vUV = q * uHaloR; vG = float(g - 32);
 }`;
 const V2_SURF_FS = `#version 300 es
 precision highp float;
 in vec2 vUV; in vec3 vCol; flat in float vG;
-uniform sampler2D uAt;
+uniform sampler2D uAt; uniform float uHaloK;
 out vec4 o;
 void main(){
   vec2 lf = vec2(vUV.x, -vUV.y) * 0.5 + 0.5;
   int g = int(vG + .5);
   vec2 uv = (vec2(float(g % ${V2_COLS}), float(g / ${V2_COLS})) + clamp(lf, 0.04, 0.96)) / vec2(${V2_COLS}., ${V2_ROWS}.);
-  float a = texture(uAt, uv).r;
-  if (a < 0.02) discard;
-  o = vec4(vCol * a, a);
+  float a = (abs(vUV.x) < 1. && abs(vUV.y) < 1.) ? texture(uAt, uv).r : 0.;
+  // the character glows: each glyph adds a soft halo of its own colour (the world around it is dimmed)
+  float halo = exp(-dot(vUV, vUV) * 0.9) * uHaloK;
+  if (a < 0.02 && halo < 0.004) discard;
+  o = vec4(vCol * (a + halo), a);
 }`;
 
 // Lay glyph spots on a mesh: rows are cuts by evenly spaced planes (horizontal planes on the sides of a
@@ -708,7 +710,7 @@ Object.assign(AsciiRenderer.prototype, {
         const light = (o.key ?? 0) > 0.5;   // on 天间's light ground the glyphs keep their own colour, saturated, not lifted
         gl.uniform1f(u.uGain, o.surfGain ?? (light ? 1.0 : 1.5)); gl.uniform1f(u.uLift, o.surfLift ?? (light ? 1.0 : 0.42)); gl.uniform1f(u.uInk, light ? 1 : 0);
         const bt = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
-        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt'); bt(4, this.gb.tex[2], 'uE'); gl.uniform1f(u.uEmitK, o.surfEmit ?? 1.2);
+        bt(0, this.gb.tex[1], 'uD'); bt(1, this.gb.tex[0], 'uC'); bt(2, this.gb.tex[3], 'uS'); bt(3, v.at[2], 'uAt'); bt(4, this.gb.tex[2], 'uE'); gl.uniform1f(u.uEmitK, o.surfEmit ?? 1.2); gl.uniform1f(u.uHaloR, (o.surfHalo ?? 0) > 0 ? 2.4 : 1); gl.uniform1f(u.uHaloK, o.surfHalo ?? 0);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       }
       gl.uniformMatrix4fv(u.uModel, false, a.model);
@@ -806,7 +808,7 @@ Object.assign(AsciiRenderer.prototype, {
     v.rt.forEach((r, i) => { b2(5 + i * 2, r.tex[0], 'uA' + i); b2(6 + i * 2, r.tex[1], 'uB' + i); });
     v.at.forEach((tx, i) => b2(13 + i, tx, 'uAt' + i));
     b2(1, v.wash.tex[0], 'uWash0'); b2(2, v.wash.tex[1], 'uWash1');   // units 1-2: uD and uE are not used by the composite
-    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform1f(u2.uBladeK, o.bladeK ?? 0.82); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
+    gl.uniform1f(u2.uLineLen, o.lineLen ?? 1); gl.uniform1f(u2.uWorldK, o.worldK ?? 1); gl.uniform1f(u2.uBladeK, o.bladeK ?? 0.82); gl.uniform2f(u2.uCamCw, cc[0], cc[1]);
     gl.uniform1f(u2.uRim, o.rim ?? (key < 0.5 ? 0.5 : 0)); gl.uniform1f(u2.uSoft, o.soft ?? 1); gl.uniform1f(u2.uCrisp, o.crisp ?? 1); gl.uniform1f(u2.uPack, o.pack ?? 1);
     gl.uniform2f(u2.uRes, this.canvas.width, this.canvas.height); gl.uniform2f(u2.uCell, this.cellW, this.cellH); gl.uniform2f(u2.uGrid, this.cols, this.rows);
     gl.uniform2f(u2.uOff, rs[0], -rs[1]);

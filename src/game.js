@@ -143,7 +143,11 @@ function pushOut(x, z, rad, solids) {
       if (params.get('bladeK')) sc.env.v2.bladeK = +params.get('bladeK');   // grass blade brightness (default 0.82)
       // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
       // glyphs and the glyph halos well down from the lookbook values (once per scene)
-      const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : 0.35;
+      const yin = key === 'yin';
+      const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : (yin ? 0.2 : 0.35);
+      // 阴间 only (Fengyou): everything but the lamp is darker with less glow, so the lamp's own glow makes it special
+      v2.worldK = params.has('dim') ? +params.get('dim') : (yin ? 0.72 : 1);
+      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : 0);
       if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
       const lg = v2.__lookGlow;
       v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
@@ -169,7 +173,7 @@ function pushOut(x, z, rad, solids) {
       sc.sprites = (t) => {
         const out = base ? base(t) : [];
         for (const b of bits) {
-          out.push({ p: [b.x, b.y + 0.05, b.z], c: b.c, ch: b.ch, size: b.size, rot: b.rot, ink: true, halo: 0.9 });
+          out.push({ p: [b.x, b.y + 0.05, b.z], c: b.c.map((v) => v * (sc.env.v2.worldK ?? 1)), ch: b.ch, size: b.size, rot: b.rot, ink: true, halo: 0.9 });
         }
         for (let i = 0; i < 24; i++) {   // dust drifting in the light
           const ph = hash2(i, 61) * 40, life = (t * 0.05 + hash2(i, 67)) % 1;
