@@ -172,6 +172,7 @@ function pushOut(x, z, rad, solids) {
       sc.__life = true;
       sc.sprites = (t) => {
         const out = base ? base(t) : [];
+        if (sc.gameSprites && !params.has('nolife2')) out.push(...sc.gameSprites(t, sc.env.v2.worldK ?? 1));
         for (const b of bits) {
           out.push({ p: [b.x, b.y + 0.05, b.z], c: b.c.map((v) => v * (sc.env.v2.worldK ?? 1)), ch: b.ch, size: b.size, rot: b.rot, ink: true, halo: 0.9 });
         }
@@ -188,14 +189,30 @@ function pushOut(x, z, rad, solids) {
     // a still world: mist holds its place, and distance fog is measured from a fixed point (the start)
     sc.env.fogDrift = 0;
     if (key === 'yin') {
-      sc.env.grassWind = 0;   // 阴间's ground holds still; trees, water, lilies and ghosts still move
+      sc.env.grassWind = 0;
+      sc.env.shadowWind = 0;  // swaying willows keep still shadows, so the ground under them does not flicker
+      // lanterns, the bridge and the gate get a line of glyphs along their borders (?outline=)
+      sc.env.v2.outline = params.has('outline') ? +params.get('outline') : 0.9;
+      sc.env.v2.outlineMats = ['STONE', 'WOOD', 'METAL', 'PLANK', 'ROOF'];
+      // the lamp reveals the world: finer glyphs around it (?reveal= radius, 0 for off)
+      const rv = params.has('reveal') ? +params.get('reveal') : 3.2;
+      sc.env.v2.reveal = rv > 0 ? { p: null, r: rv } : null;
       // finer ground: a glyph-scale texture, and detailed spots drop to half-size glyphs sooner
       sc.env.groundDetail = params.has('gd') ? +params.get('gd') : 0.6;
       sc.env.v2.autoFine = params.has('af') ? +params.get('af') : 0.12;
     }
-    if (!sc.env.fogRef) { const hm = G.home || G.hero.p; sc.env.fogRef = [hm[0], hm[1], hm[2]]; }
+    // distance fog follows the (snapped) camera, so what the lamp walks up to comes out of the mist,
+    // like the red of the ghost gate. It only changes when the camera steps, never while standing still.
+    if (params.has('fogref') && !sc.env.fogRef) { const hm = G.home || G.hero.p; sc.env.fogRef = [hm[0], hm[1], hm[2]]; }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
+    if (params.has('dbg')) {   // debug: freeze parts of the scene to find what changes while standing still
+      const b = +params.get('dbg'), frz = (f) => { let c = null; return (t) => c || (c = f(t)); };
+      if (b & 1 && sc.lights) sc.lights = frz(sc.lights);
+      if (b & 2) sc.env.wind = 0;
+      if (b & 4 && sc.particles) sc.particles = frz(sc.particles);
+      if (b & 8 && sc.sprites) sc.sprites = frz(sc.sprites);
+    }
     R.loadScene(sc);
     if (form !== G.form) { if (meshes.all) meshes.all.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
     const actor = { mesh: meshes.all[0], model: M4.ident(), hero: true };
@@ -307,6 +324,8 @@ function pushOut(x, z, rad, solids) {
       st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
       actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
       m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
+      // its shadow stays put while it idles: a shadow swaying on the ground re-cut the ground's glyphs
+      actor.shadowModel = M4.chain(M4.translate(st.x, st.y, st.z), M4.rotY(st.yaw));
     } else if (G.form === 'person') {
       // walk and run cycles run on distance travelled, so feet do not slide; idle is a slow breathing loop
       const run = st.run > 0.5;
@@ -340,7 +359,9 @@ function pushOut(x, z, rad, solids) {
       m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.14 * st.lean - aF * 0.02 + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 1.1 + Math.sin(t * 0.9) * 0.03));
     }
     actor.model = m;
-    G.hero.p = G.form === 'lamp' ? M4.xform(m, [0, 0, 0]) : [st.x, st.y, st.z];   // the lamp's light rides its bob and hop
+    G.hero.p = G.form === 'lamp' ? M4.xform(m, [0, 0, 0]) : [st.x, st.y, st.z];
+    G.hero.lp = [st.x, st.y, st.z];   // where the light sits: the lamp's place, not its idle bob
+    if (sc.env.v2 && sc.env.v2.reveal) sc.env.v2.reveal.p = G.hero.lp;
     G.hero.yaw = st.yaw;
     if (glowLocal) G.hero.glow = M4.xform(m, glowLocal);
 

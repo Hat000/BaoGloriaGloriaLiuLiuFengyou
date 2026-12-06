@@ -190,3 +190,21 @@ Fengyou on round 3: the quarter-size glyphs on the character were too much detai
 - **Grass:** each line cell throws two blades of different length, lean and shade, reaching two rows up and down (the composite now looks at 3×5 neighbours, but only for lines in the outer rows). Fewer cells fall back to flecks, and blade hashes are keyed to the world.
 - **Walk:** the person was tipping forward about 17° while walking, because it shared `st.lean` with the floating forms. It now has its own lean. The gait meshes have a hip swing, a knee bend on the forward swing (so the foot lifts), a shoulder turn, and the body sits on the lowest foot, which gives the rise and fall.
 - Jitter: 阴间 0.036, 阳间 0.040. Swiftshader: 阳间 1029 ms per frame, against 910 with `?nosurf&nolines`.
+
+## Playable rounds 5–6 (阴间)
+
+- **Still ground.** When the player stands still, only things that move change glyphs: water, trees, lilies, souls, falling paper and the lamp. Sources we removed:
+  - Grass wind (`env.grassWind` 0) and mist drift (`env.fogDrift` 0).
+  - Light flicker, and the lamp light riding the idle bob (`hero.lp` is the steady light position).
+  - Swaying willow shadows (`env.shadowWind` 0).
+  - The lamp's own shadow bobbing (`actor.shadowModel`).
+
+  To find a new source, use `?dbg=` bits (1 lights, 2 wind, 4 particles, 8 sprites) with a frame diff.
+- **Distance fog follows the snapped camera again.** A fixed fog origin (`?fogref`) buried the red gate in mist, and Fengyou loves that red. Reds also skip the 阴间 dimming in the composite.
+- **Outlines** (`v2.outline`, `outlineMats`): on a silhouette cell (in front of something farther), a `- _ | / \` glyph is placed along the edge and nudged off the grid onto it, brighter than the face.
+- **Lamp reveal** (`v2.reveal`, `?reveal=` radius): inside the lamp's reach every cell is half-size; in its heart, detailed non-grass cells are quarter-size.
+- **Life** (`scene.gameSprites`, `?nolife2`):
+  - Reflections of the lanterns, lamp, boat and bridge on the river.
+  - Wandering souls crossing the bridge to the gate.
+  - Red motes over the lilies, and petals on the current.
+  - Paper money tumbling in the lamp light.

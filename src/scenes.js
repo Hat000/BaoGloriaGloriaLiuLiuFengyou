@@ -22,6 +22,7 @@ SCENES.yin = (() => {
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);
   const boat = [-5.2, WATER_Y, riverZ(-5.2) + 0.3];
+  const lilyAt = [[2.8, 5.0], [0.0, 4.6], [-2.4, 4.4], [3.6, 6.8], [-1.7, 7.2], [5.0, 4.0], [-4.5, 3.8], [2.2, -4.6], [-2.8, -4.3]];
 
   return {
     title: '阴间', subtitle: 'The River of Forgetting',
@@ -68,7 +69,7 @@ SCENES.yin = (() => {
       [[-7.5, 9.5, 21], [8.5, 8.5, 22], [-12, -3, 23], [12, -1, 24], [-3.8, -14.5, 25], [4.2, -15.5, 26]]
         .forEach(([x, z, sd]) => { mb.with(M4.translate(x, H(x, z), z), () => deadTree(mb, sd, 1.1)); solids.push({ x, z, r: 0.35 }); });
       // spider lilies near the spirit and along the banks
-      [[2.8, 5.0], [0.0, 4.6], [-2.4, 4.4], [3.6, 6.8], [-1.7, 7.2], [5.0, 4.0], [-4.5, 3.8], [2.2, -4.6], [-2.8, -4.3]]
+      lilyAt
         .forEach(([x, z], i) => mb.with(M4.translate(x, H(x, z), z), () => spiderLilies(mb, 40 + i, 9, 0.55)));
       // boat with the ferryman
       mb.with(M4.chain(M4.translate(...boat), M4.rotY(0.4)), () => {
@@ -88,10 +89,11 @@ SCENES.yin = (() => {
       return mb.build();
     },
     lights(t) {
-      const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + (hero.live ? 0.03 * Math.sin(t * 1.3 + p[0]) : 0.15 * Math.sin(t * 7 + p[0]))) }));
-      // in the game the lights hold steady (a fast flicker on the ground flips glyphs everywhere it reaches)
-      const fk = hero.live ? 0.15 : 1;
-      L.push({ p: flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], (1.1 + fk * (0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23))) * (hero.pulse || 1)) });
+      // in the game the lights hold perfectly steady: any flicker, or the lamp's idle bob, re-cuts the
+      // ground's glyphs everywhere the light reaches. The light sits where the lamp is, not where it bobs.
+      const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + (hero.live ? 0 : 0.15 * Math.sin(t * 7 + p[0]))) }));
+      const fk = hero.live ? 0 : 1;
+      L.push({ p: hero.lp ? V.add(hero.lp, [0, 0.42, 0]) : flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + fk * (0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23))) });
       L.push({ p: V.add(boat, [0.4, 2.4, -0.2]), r: 4.0, c: [0.4, 0.9, 1.0] });
       return L;
     },
@@ -110,6 +112,87 @@ SCENES.yin = (() => {
       for (let i = 0; i < 10; i++) {
         const life = (t * 0.45 + hash2(i, 9)) % 1;
         out.push({ p: V.add(flameAt(), [Math.sin(i * 3 + t * 0.7) * 0.2 * life, 0.8 + life * 1.4, Math.cos(i * 2.3) * 0.1]), c: V.mul([0.6, 1.0, 1.0], 1.4 * (1 - life)), s: 1, m: MAT.SPARK });
+      }
+      return out;
+    },
+    // ---- play-only life (the game adds these free glyphs; k dims them with the world)
+    gameSprites(t, k = 1) {
+      const out = [], wet = (x, z) => H(x, z) < WATER_Y + 0.05 && !(Math.abs(x) < 1.05 && Math.abs(z) < 5.5);
+      const cot = 1 / Math.tan(0.56);   // the camera's pitch: a reflection lies toward the viewer by height x cot
+      // 1. reflections: lights and the bridge show on the river as broken, wavering streaks
+      const refl = (p, h, col, n, w) => {
+        for (let i = 0; i < n; i++) {
+          const z = p[2] + (h + i * 0.3) * cot, ph = t * 1.4 + i * 1.7 + p[0];
+          const x = p[0] + Math.sin(ph) * 0.12 * (1 + i * 0.25) + (hash2(i, p[0] * 7 | 0) - 0.5) * w;
+          if (!wet(x, z)) continue;
+          const f = (1 - i / n) * (0.55 + 0.45 * Math.sin(t * 2.1 + i * 2.3 + p[2]));
+          if (f < 0.08) continue;
+          out.push({ p: [x, WATER_Y + 0.04, z], c: V.mul(col, f * k), ch: i % 3 === 0 ? '=' : (i % 3 === 1 ? '~' : '-'), size: 0.6 + 0.2 * (1 - i / n), halo: 0.6 * f });
+        }
+      };
+      lanterns.forEach((p) => refl([p[0], WATER_Y, p[2]], p[1] + 1.1 - WATER_Y, [0.3, 0.95, 0.85], 8, 0.35));
+      if (hero.lp) refl([hero.lp[0], WATER_Y, hero.lp[2]], hero.lp[1] + 0.4 - WATER_Y, [0.7, 0.9, 0.95], 12, 3.2);
+      refl([boat[0] + 0.4, WATER_Y, boat[2] - 0.2], 2.4, [0.3, 0.7, 0.75], 6, 0.3);
+      // the bridge: its dark arch drawn again on the water, a row of dim strokes each side
+      for (let i = 0; i < 22; i++) {
+        const zb = -5.3 + i * 0.5, hb = 0.25 + 1.5 * Math.sin(((zb + 5.5) / 11) * Math.PI);
+        for (const sx of [-1, 1]) {
+          const x = sx * (1.05 + 0.1 * Math.sin(t * 1.1 + i)), z = zb + hb * cot;
+          if (!wet(x, z)) continue;
+          out.push({ p: [x, WATER_Y + 0.04, z], c: V.mul([0.3, 0.36, 0.38], (0.5 + 0.3 * Math.sin(t * 1.7 + i * 1.3)) * k), ch: i % 2 ? '-' : '_', size: 0.5, halo: 0.1 });
+        }
+      }
+      // 2. wandering souls: pale figures drift from the fields to the bridge and over it, and fade into the mist
+      for (let i = 0; i < 6; i++) {
+        const T = 46, life = ((t + hash2(i, 81) * T) % T) / T;
+        const sx = (hash2(i, 83) - 0.5) * 18, sz = 7 + hash2(i, 85) * 4;
+        // from the field to the foot of the bridge (first half), then across it toward the gate
+        let x, z;
+        if (life < 0.45) { const u = life / 0.45; x = sx + (0.3 * (i % 2 ? 1 : -1) - sx) * u; z = sz + (5.9 - sz) * u; }
+        else { const u = (life - 0.45) / 0.55; x = 0.3 * (i % 2 ? 1 : -1); z = 5.9 - u * 17.5; }
+        x += Math.sin(t * 0.6 + i * 2) * 0.15;
+        let y = H(x, z);
+        if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) y = Math.max(y, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
+        y += 0.15 + Math.sin(t * 1.3 + i) * 0.05;
+        const fade = Math.min(1, life * 8, (1 - life) * 4) * 0.95 * k;
+        if (fade <= 0.02) continue;
+        const c = [0.55, 0.66, 0.7].map((v) => v * fade), sw = Math.sin(t * 2 + i) * 0.04;
+        out.push({ p: [x, y + 1.0, z], c, ch: 'o', size: 0.55, halo: 0.5 });
+        out.push({ p: [x - 0.1, y + 0.72, z], c, ch: '(', size: 0.55, halo: 0.4 });
+        out.push({ p: [x + 0.1, y + 0.72, z], c, ch: ')', size: 0.55, halo: 0.4 });
+        out.push({ p: [x + sw, y + 0.45, z], c: V.mul(c, 0.8), ch: ')', size: 0.5, halo: 0.3 });
+        out.push({ p: [x - sw * 2, y + 0.2, z], c: V.mul(c, 0.55), ch: "'", size: 0.4, halo: 0.2 });
+      }
+      // 3. the spider lilies glow: a faint red light hangs over each cluster, motes rising from it
+      lilyAt.forEach(([x, z], j) => {
+        for (let i = 0; i < 3; i++) {
+          const life = (t * 0.12 + hash2(i, 90 + j)) % 1;
+          const px = x + (hash2(i, 91 + j) - 0.5) * 1.0 + Math.sin(t * 0.5 + i) * 0.1, pz = z + (hash2(i, 93 + j) - 0.5) * 0.8;
+          out.push({ p: [px, H(px, pz) + 0.3 + life * 1.1, pz], c: V.mul([0.9, 0.12, 0.08], Math.sin(life * Math.PI) * 1.0), ch: '.', size: 0.5, halo: 0.9 });
+        }
+      });
+      // petals floating down the river with the current
+      for (let i = 0; i < 26; i++) {
+        const x = ((hash2(i, 95) * 30 + t * (0.18 + 0.1 * hash2(i, 96))) % 30) - 15;
+        const z = riverZ(x) + (hash2(i, 97) - 0.5) * 3.2 + Math.sin(t * 0.4 + i) * 0.15;
+        if (!wet(x, z)) continue;
+        out.push({ p: [x, WATER_Y + 0.05, z], c: V.mul([0.95, 0.12, 0.08], 0.95), ch: i % 3 ? ',' : "'", size: 0.55, rot: t * 0.3 + i, halo: 0.35 });
+      }
+      // 4. paper money (纸钱): pale squares tumbling slowly down through the lamp's light
+      if (hero.lp) {
+        const [hx, hy, hz] = hero.lp;
+        for (let i = 0; i < 16; i++) {
+          const fall = 0.22 + 0.12 * hash2(i, 101), span = 6;
+          const y0 = (hash2(i, 103) * span - t * fall) % span, yy = hy - 1 + (y0 < 0 ? y0 + span : y0);
+          // anchored in the world, wrapped into a box around the lamp
+          const bx = hash2(i, 105) * 12 + Math.sin(t * 0.5 + i) * 0.5, bz = hash2(i, 107) * 9;
+          const x = hx + ((((bx - hx) % 12) + 18) % 12) - 6, z = hz + ((((bz - hz) % 9) + 13.5) % 9) - 4.5;
+          const d = Math.hypot(x - hx, z - hz), lit = Math.max(0, 1 - d / 5);
+          const ph = t * (1.2 + hash2(i, 109)) + i, edge = Math.abs(Math.sin(ph));
+          const near = Math.min(1, (yy - (hy - 1)) * 2, (hy + 5 - yy) * 0.5);
+          if (lit * near < 0.05) continue;
+          out.push({ p: [x, yy, z], c: V.mul([0.8, 0.77, 0.66], (0.35 + 0.8 * lit) * near * k), ch: edge > 0.6 ? '=' : (edge > 0.25 ? '/' : '-'), size: 0.6, rot: Math.sin(ph * 0.7) * 0.8, halo: 0.25 });
+        }
       }
       return out;
     },

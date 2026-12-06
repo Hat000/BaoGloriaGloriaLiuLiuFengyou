@@ -169,7 +169,7 @@ class AsciiRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
     for (const a of this.actors || []) {
       if (!a.mesh || a.hidden) continue;
-      gl.uniformMatrix4fv(prog.u.uModel, false, a.model);
+      gl.uniformMatrix4fv(prog.u.uModel, false, (prog === this.shadowProg && a.shadowModel) || a.model);
       if (prog.u.uHero) gl.uniform1f(prog.u.uHero, a.hero ? 1 : 0);
       gl.bindVertexArray(a.mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, a.mesh.count);
@@ -267,7 +267,7 @@ class AsciiRenderer {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.shadowProg.p);
     gl.uniformMatrix4fv(this.shadowProg.u.uVP, false, this.shadowVP);
-    gl.uniform1f(this.shadowProg.u.uTime, t); gl.uniform1f(this.shadowProg.u.uWind, e.wind ?? 1);
+    gl.uniform1f(this.shadowProg.u.uTime, t); gl.uniform1f(this.shadowProg.u.uWind, e.shadowWind ?? e.wind ?? 1);
     this.drawAll(this.shadowProg);
 
     // ---- G-buffer pass ----

@@ -116,7 +116,8 @@ ${V2_COMMON}
 uniform sampler2D uGD, uLvl;
 uniform int uN, uPass, uBigMask, uFineMask, uNGlyph;
 uniform ivec2 uGridL, uCamC; uniform int uSS;
-uniform float uFill, uFloor, uHero, uQuarter, uLines, uHeroSurf;
+uniform float uFill, uFloor, uHero, uQuarter, uLines, uHeroSurf, uOutline;
+uniform int uOutMask; uniform vec4 uReveal;
 uniform float uTime, uGamma, uScale, uEnh, uCut, uAOK, uEdgeK, uShadowK, uMinTone, uDeep, uFgGain, uInkK, uMinC, uPaperHi, uAutoFine, uBigThr, uJit, uPalK, uFogFine, uSplit, uMark, uDither, uVoidK, uVoidFill;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
 ${MAT_GLSL}
@@ -138,7 +139,7 @@ void main(){
   ivec2 gs = textureSize(uD, 0);
   ivec2 b = ivec2(ci.x * uN, (uGridL.y - 1 - ci.y) * uN);
   float step_ = float(uN) / 4., lod = max(log2(step_), 0.);
-  float tl[16]; float te[16]; vec3 tc[16];
+  float tl[16]; float te[16]; vec3 tc[16]; float td[16], tn[16];
   float dmin = 9., lmin = 9., lmax = 0., fine = 0., emax = 0.; int m = 0; float sway = .5, fog = 0., sun = 1.; vec4 dir = vec4(0);
   vec3 avg = vec3(0), front = vec3(0); int mats = 0; float fogAvg = 0., heroN = 0.;
   for (int k = 0; k < 16; k++) {
@@ -147,12 +148,14 @@ void main(){
     vec4 C = textureLod(uC, tp / vec2(gs), lod), D = texelFetch(uD, ti, 0), S = texelFetch(uS, ti, 0);
     float d = decD(D);
     // an edge: this spot sits just behind a nearer neighbour
-    float e = 0.;
+    float e = 0., ne = 0.;
     for (int j = 0; j < 4; j++) {
       ivec2 o = ivec2(j == 0 ? 1 : j == 1 ? -1 : 0, j == 2 ? 1 : j == 3 ? -1 : 0) * int(max(step_, 1.));
-      e = max(e, smoothstep(0.004, 0.03, d - decD(texelFetch(uD, clamp(ti + o, ivec2(0), gs - 1), 0))));
+      float dn = decD(texelFetch(uD, clamp(ti + o, ivec2(0), gs - 1), 0));
+      e = max(e, smoothstep(0.004, 0.03, d - dn));
+      ne = max(ne, smoothstep(0.004, 0.03, dn - d));   // ...or in front of a farther one: a silhouette
     }
-    te[k] = e; emax = max(emax, e);
+    te[k] = e; emax = max(emax, e); td[k] = d; tn[k] = ne;
     tc[k] = C.rgb; float l = lum3(sat(C.rgb, uSat)); tl[k] = l; lmin = min(lmin, l); lmax = max(lmax, l);
     avg += C.rgb; fine = max(fine, S.w); fogAvg += D.a; heroN += S.w > 0.9 ? 1. : 0.;
     int mk = int(texelFetch(uC, ti, 0).a * 255. + .5); mats |= (1 << mk);
@@ -172,6 +175,15 @@ void main(){
     else if (uBigThr > 0. && detail < uBigThr && ((uBigMask >> m) & 1) == 1 && (mats & ~uBigMask) == 0) lv = 0.;
     // the player's cells drop to quarter-size glyphs: dense, fine marks like a figure drawn in stipple
     float heroLv = (heroN > 3.5 && uQuarter > 0.5) ? 1. : 0.;
+    // the lamp reveals the world: close to it every cell drops to half-size glyphs, and in its heart to
+    // quarter-size (flowers keep their bold marks). Beyond its reach the world keeps its coarser grain.
+    if (uReveal.z > 0. && heroN < 0.5 && m != M_FLOWER && m != M_LILY && m != M_VOID) {
+      vec2 rq = (vec2(ci) + 0.5 - uReveal.xy) / uReveal.zw;
+      float rd = length(rq) + (hash12(vec2(ci + ivec2(uCamC.x, -uCamC.y))) - 0.5) * 0.18;
+      if (rd < 1.) lv = 1.;
+      // quarter-size only where there is detail to draw (edges, stones, planks), never on an even patch
+      if (rd < 0.7 && m != M_GRASS && detail > uAutoFine * 0.7) heroLv = 1.;
+    }
     if (heroLv > 0.5) lv = 1.;
     oA = vec4(lv, detail, heroLv, 1); oB = vec4(0); oC = vec4(0);
     return;
@@ -269,6 +281,29 @@ void main(){
     for (int z = 0; z < 6; z++) T[z] = clamp(T[z] + 0.12 + w * 0.12, 0., 1.);
     if (lumc > 0.42 && dk) { g = ch(int[3](42, 43, 39)[int(h * 2.99)]); fixedPick = true; }
   }
+  // outlines: where a solid thing stands in front of what is behind it, a line of glyphs runs along its
+  // border, each nudged off the grid onto the edge, so lanterns and the bridge stand out from the dark
+  bool outl = false; vec2 outOff = vec2(0);
+  if (uOutline > 0. && ((uOutMask >> m) & 1) == 1 && heroN < 0.5) {
+    float nw_ = 0.; vec2 pc = vec2(0), gd = vec2(0); float dm = 0.;
+    for (int k = 0; k < 16; k++) dm += td[k] / 16.;
+    for (int k = 0; k < 16; k++) {
+      vec2 sp = vec2((float(k & 3) + 0.5) / 4., 1. - (float(k >> 2) + 0.5) / 4.);   // x right, y down
+      float wn = tn[k] * step(td[k], dm + 0.002);
+      nw_ += wn; pc += sp * wn;
+      gd += (sp - 0.5) * (td[k] - dm);
+    }
+    if (nw_ > 1.5 && length(gd) > 1e-5) {
+      pc /= nw_;
+      float an = atan(gd.y, gd.x) + 1.5708;                  // the edge runs across the depth slope
+      float th = mod(an, 3.14159265);                         // screen angle, y down
+      g = (th < 0.39 || th > 2.75) ? ch(45) : (th < 1.18 ? ch(92) : (th < 1.96 ? ch(124) : ch(47)));
+      // a flat top or bottom edge sits low in its cell: an underscore reads as a ledge
+      if (g == ch(45) && pc.y > 0.62) g = ch(95);
+      outOff = clamp(pc - 0.5, vec2(-0.42), vec2(0.42)) * vec2(1., 0.9);
+      outl = true; fixedPick = true;
+    }
+  }
   // stone: now and then a thin dark crack across the face (codes 132-163)
   if (uLines > 0.5 && m == M_STONE && !fixedPick && h2 > 0.9 && tavg > 0.08 && te[5] < 0.5) { g = 132 + int(h * 31.99); fixedPick = true; }
   if (!fixedPick) {
@@ -317,6 +352,8 @@ void main(){
     if (lum3(fg) < need) fg += need - lum3(fg);
     // the player reads first: richer colour, and a dark rim of ground around its silhouette
     if (hk > 0.) { fg = min(sat(fg, 1. + 0.35 * hk) * (1. + 0.15 * hk), vec3(1.)); }
+    // an outline catches the light like a rim: brighter than the face it borders
+    if (outl) fg = fg * (1. + uOutline) + uOutline * 0.08;
     fg = min(fg, vec3(1.));
   } else {
     bg = mix(uGround, sat(bgc, uGSat) * uGGain, uGAmt);
@@ -338,6 +375,7 @@ void main(){
     off = (vec2(h, h2) - 0.5) * uJit;
     if (m == M_GRASS || m == M_FLOWER || m == M_LEAF) off.x += (sway - 0.5) * uJit * 0.8;
   }
+  if (outl) off = outOff;
   oA = vec4(fg, float(g) / 255.);
   oB = vec4(off * 0.5 + 0.5, lit ? 1. : 0., 1. - 0.5 * rim);   // a < 1: on the player's rim
   oC = vec4(bg, two);
@@ -500,7 +538,9 @@ void main(){
   outc += (hash12(p + fract(uTime) * 13.) - 0.5) * uGrain;
   vec2 vq = p / uRes - 0.5;
   outc *= 1. - uVignette * smoothstep(0.25, 0.85, length(vq * vec2(1.0, 1.15)));
-  o = vec4(outc * uWorldK, 1.);   // the world (not the player's surface glyphs, drawn later) can be dimmed
+  // reds (the gate's lacquer, the spider lilies) keep their strength: the only colour in 阴间
+  float red_ = clamp((outc.r - max(outc.g, outc.b)) * 6., 0., 1.);
+  o = vec4(outc * mix(uWorldK, 1.25, red_), 1.);   // the world (not the player's surface glyphs, drawn later) can be dimmed
 }`;
 
 // free glyphs: instanced quads anchored in the world, hidden by nearer geometry
@@ -741,6 +781,15 @@ Object.assign(AsciiRenderer.prototype, {
     this.v2Init(); this.v2Targets();
     const v = this.v2, ss = this.ss;
     const key = o.key ?? 0;
+    // where the lamp's reveal lands on the cell grid: its centre and its radii in cells (an ellipse,
+    // because the ground is seen at an angle)
+    this.revealCells = null;
+    if (o.reveal && o.reveal.p) {
+      const m = cam.vp, [x, y, z] = o.reveal.p, wq = m[3] * x + m[7] * y + m[11] * z + m[15];
+      const nx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / wq, ny = (m[1] * x + m[5] * y + m[9] * z + m[13]) / wq;
+      const c = this.scene.camera, wpp = c.viewH / this.canvas.height, R = o.reveal.r || 3;
+      this.revealCells = [(nx * 0.5 + 0.5) * this.cols, (0.5 - ny * 0.5) * this.rows, R / (wpp * this.cellW), R * Math.sin(c.pitch) / (wpp * this.cellH)];
+    }
     const common = (u, unit0) => {
       const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[name], unit); };
       bind(0, this.gb.tex[0], 'uC'); bind(1, this.gb.tex[1], 'uD'); bind(2, this.gb.tex[2], 'uE'); bind(3, this.gb.tex[3], 'uS');
@@ -762,6 +811,8 @@ Object.assign(AsciiRenderer.prototype, {
     const cc = this.camCell || [0, 0], rs = this.resid || [0, 0];
     gl.uniform1f(u.uQuarter, o.quarter ? 1 : 0); gl.uniform1f(u.uLines, o.lines ? 1 : 0);
     gl.uniform1f(u.uHeroSurf, o.heroSurf ? 1 : 0);
+    gl.uniform1f(u.uOutline, o.outline ?? 0); gl.uniform1i(u.uOutMask, (o.outlineMats || []).reduce((a, k) => a | (1 << MAT[k]), 0));
+    gl.uniform4fv(u.uReveal, this.revealCells || [0, 0, 0, 0]);
     gl.uniform1f(u.uFill, o.fill ?? 1); gl.uniform1f(u.uFloor, o.floor ?? 0.12); gl.uniform1f(u.uHero, o.heroDetail ?? 0);
     gl.uniform2i(u.uCamC, cc[0], cc[1]); gl.uniform1i(u.uSS, ss);
     gl.uniform1f(u.uGamma, o.gamma ?? 0.8); gl.uniform1f(u.uScale, o.density ?? 1); gl.uniform1f(u.uEnh, o.sharpen ?? 1.8);
@@ -781,7 +832,7 @@ Object.assign(AsciiRenderer.prototype, {
     pass(v.lvl, ss, 0);
     bind(5, v.lvl.tex[0], 'uLvl');
     pass(v.rt[0], ss * 2, 1); pass(v.rt[1], ss, 1); pass(v.rt[2], ss / 2, 1);
-    if (o.quarter) pass(v.rt[3], ss / 4, 1);
+    if (o.quarter || this.revealCells) pass(v.rt[3], ss / 4, 1);
     bind(5, null, 'uLvl');   // never leave the level map bound while the level pass writes it
     gl.useProgram(v.resolve.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, v.lvl.tex[0]); gl.uniform1i(v.resolve.u.uLvl, 0);
