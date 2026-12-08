@@ -94,6 +94,9 @@ function pushOut(x, z, rad, solids) {
   try { R = new AsciiRenderer(canvas, { dpr: parseFloat(params.get('dpr')) || Math.min(window.devicePixelRatio || 1, 1.5) }); }
   catch (e) { const er = document.getElementById('error'); er.hidden = false; er.textContent = e.message; return; }
   R.snap = !params.has('nosnap');   // ?nosnap shows what the camera looks like without the fix
+  // the demo storyline (src/story.js) drives the game unless ?free asks for the open walk through the worlds
+  const STORY = typeof Story !== 'undefined' && !params.has('free') ? Story : null;
+  if (STORY) document.body.classList.add('story');
 
   // ---- input
   const keys = new Set();
@@ -103,7 +106,7 @@ function pushOut(x, z, rad, solids) {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     keys.add(k);
-    if (k === '1' || k === '2' || k === '3') go(WORLDS[+k - 1]);
+    if (!STORY && (k === '1' || k === '2' || k === '3')) go(WORLDS[+k - 1]);
     if (k === 'n' && (cur === 'yang' || cur === 'yangday')) go(cur === 'yang' ? 'yangday' : 'yang', true);
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -123,7 +126,7 @@ function pushOut(x, z, rad, solids) {
   const st = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, lean: 0, roll: 0, phase: 0, speed: 0, idle: 0, run: 0,
     tas: [0, 0], tasV: [0, 0], blink: 2.5, look: 0, pvx: 0, pvz: 0 };
   const cam = { x: 0, y: 0, z: 0 };
-  let fade = 1, pending = null, exitCool = 0;
+  let fade = 1, pending = null, exitCool = 0, afterLoad = null;
 
   function load(key, keepPos) {
     const prev = st.x, prevZ = st.z;
@@ -149,7 +152,10 @@ function pushOut(x, z, rad, solids) {
       const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : (yin ? 0.2 : 0.35);
       // 阴间 only (Fengyou): everything but the lamp is darker with less glow, so the lamp's own glow makes it special
       v2.worldK = params.has('dim') ? +params.get('dim') : (yin ? 0.72 : 1);
-      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : 0);
+      // 人间 (story): the person gets a faint aura and brighter glyphs so it reads against busy ground (Fengyou)
+      const ren = key.startsWith('ren');
+      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : ren ? 0.06 : 0);
+      if (ren && G.form === 'person') v2.surfGain = params.has('sgain') ? +params.get('sgain') : 1.9;
       if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
       const lg = v2.__lookGlow;
       v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
@@ -220,6 +226,7 @@ function pushOut(x, z, rad, solids) {
     if (form !== G.form) { if (meshes.all) meshes.all.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
     const actor = { mesh: meshes.all[0], model: M4.ident(), hero: true };
     R.actors = [actor];
+    if (STORY) STORY.onLoad(key, sc, G);
     if (!keepPos) {
       // start where the lookbook placed the player
       const home = G.home || (G.home = G.hero.p.slice()), hy = G.homeYaw ?? (G.homeYaw = G.hero.yaw);
@@ -244,7 +251,7 @@ function pushOut(x, z, rad, solids) {
   function size() { R.resize(innerWidth, innerHeight); }
   addEventListener('resize', size);
   size();
-  const startKey = WORLDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'yin';
+  const startKey = STORY ? STORY.startKey(location.hash.slice(1)) : WORLDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'yin';
   actor = load(startKey);
 
   // ---- one simulation step
@@ -258,7 +265,10 @@ function pushOut(x, z, rad, solids) {
     if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
     if (pad.on) { ix += pad.x; iy -= pad.y; }
     const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
-    if (pending) ix = iy = 0;
+    if (pending || (STORY && STORY.locked())) ix = iy = 0;
+    // the story can walk the player itself (cutscenes, tests): a camera-relative push toward a point
+    const auto = STORY && !pending && STORY.autoInput(c.yaw);
+    if (auto) { ix = auto[0]; iy = auto[1]; }
     const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
     const hurry = keys.has('shift') ? 1.6 : 1;
     const wx = (rx * ix + fx * iy) * G.speed * hurry, wz = (rz * ix + fz * iy) * G.speed * hurry;
@@ -286,7 +296,10 @@ function pushOut(x, z, rad, solids) {
     } else st.roll *= Math.exp(-3 * dt);
     // height: float or glide toward the surface below (critically damped)
     const gy = G.ground(st.x, st.z), w = G.form === 'person' ? 18 : 5;
-    st.vy += ((gy - st.y) * w * w - 2 * w * st.vy) * dt; st.y += st.vy * dt;
+    // small steps: one big step of this stiff spring blows up when a frame is slow (dt 0.05+)
+    for (let n = Math.ceil(dt / 0.008), h = dt / n, i = 0; i < n; i++) { st.vy += ((gy - st.y) * w * w - 2 * w * st.vy) * h; st.y += st.vy * h; }
+    // the story's hops and falls ride on top of the height (st.jy)
+    const jy = st.jy || 0;
     const sp = st.speed / G.speed;
     st.lean += (clamp(sp, 0, 1.6) - st.lean) * (1 - Math.exp(-5 * dt));
 
@@ -326,9 +339,9 @@ function pushOut(x, z, rad, solids) {
       const ti = (v) => clamp(Math.round((v + 0.7) / 0.35), 0, 4);
       st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
       actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
+      m = M4.chain(M4.translate(st.x, st.y + bob + jy, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04 + (st.tumble || 0)));
       // its shadow stays put while it idles: a shadow swaying on the ground re-cut the ground's glyphs
-      actor.shadowModel = M4.chain(M4.translate(st.x, st.y, st.z), M4.rotY(st.yaw));
+      actor.shadowModel = M4.chain(M4.translate(st.x, st.y + Math.min(0, jy), st.z), M4.rotY(st.yaw));
     } else if (G.form === 'person') {
       // walk and run cycles run on distance travelled, so feet do not slide; idle is a slow breathing loop
       const run = st.run > 0.5;
@@ -349,7 +362,7 @@ function pushOut(x, z, rad, solids) {
       }
       // its own lean (st.lean is the speed-driven lean of the floating forms; reusing it tipped the walker ~17°)
       st.plean = (st.plean || 0) + (lean - (st.plean || 0)) * (1 - Math.exp(-6 * dt));
-      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.plean - aF * 0.004));
+      m = M4.chain(M4.translate(st.x, st.y + bounce + jy, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.plean - aF * 0.004));
       glowLocal = G.glowLocal;
     } else {
       // the pig bobs on its cloud and paddles slowly; when it flies the legs paddle hard, the ears blow
@@ -363,7 +376,7 @@ function pushOut(x, z, rad, solids) {
     }
     actor.model = m;
     G.hero.p = G.form === 'lamp' ? M4.xform(m, [0, 0, 0]) : [st.x, st.y, st.z];
-    G.hero.lp = [st.x, st.y, st.z];   // where the light sits: the lamp's place, not its idle bob
+    G.hero.lp = [st.x, st.y + Math.min(0, jy), st.z];   // where the light sits: the lamp's place, not its idle bob
     if (sc.env.v2 && sc.env.v2.reveal) sc.env.v2.reveal.p = G.hero.lp;
     G.hero.yaw = st.yaw;
     if (glowLocal) G.hero.glow = M4.xform(m, glowLocal);
@@ -378,9 +391,8 @@ function pushOut(x, z, rad, solids) {
     // ---- exits to the next world
     exitCool = Math.max(0, exitCool - dt);
     let near = null;
-    for (const ex of G.exits || []) if (Math.hypot(st.x - ex.x, st.z - ex.z) < ex.r + 1.6) near = ex;
-    promptEl.textContent = near ? near.text : '';
-    promptEl.classList.toggle('on', !!near);
+    for (const ex of (STORY ? [] : G.exits) || []) if (Math.hypot(st.x - ex.x, st.z - ex.z) < ex.r + 1.6) near = ex;
+    if (!STORY) { promptEl.textContent = near ? near.text : ''; promptEl.classList.toggle('on', !!near); }
     if (near && exitCool === 0 && Math.hypot(st.x - near.x, st.z - near.z) < near.r) go(near.to);
   }
 
@@ -388,20 +400,40 @@ function pushOut(x, z, rad, solids) {
   let last = performance.now(), t = 2, hintT = 0;
   const fixedT = params.has('still') ? parseFloat(params.get('t') || '4') : null;
   window.__game = { st, keys, step, pushOut, SCENES, go: (k) => { actor = load(k); }, R, get cur() { return cur; } }; // for tests
+  if (STORY) STORY.init({
+    st, keys, R, params, get cur() { return cur; }, get G() { return G; }, get sc() { return sc; }, get fade() { return fade; },
+    // change world behind a fade; then() runs once the new world is loaded
+    go(key, then) { if (!SCENES[key]) return; pending = key; afterLoad = then || null; },
+    // put the player somewhere, the camera with it
+    place(x, z, yaw) {
+      st.x = x; st.z = z; if (yaw !== undefined) st.yaw = yaw; st.vx = st.vz = st.vy = 0; st.y = G.ground(x, z);
+      const L = G.camera.lead || [0, 0, 0]; cam.x = x + L[0]; cam.y = st.y + L[1]; cam.z = z + L[2];
+    },
+  });
   function frame(now) {
     // a slow frame still moves the world by the real time it took (up to 0.1 s), so speed stays even
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     t += dt;
-    if (pending) { fade = Math.min(1, fade + dt * 2.5); if (fade >= 1) { actor = load(pending); pending = null; } }
-    else fade = Math.max(0, fade - dt * 1.6);
+    if (pending) { fade = Math.min(1, fade + dt * 2.5); if (fade >= 1) { actor = load(pending); pending = null; if (afterLoad) { const f = afterLoad; afterLoad = null; f(); } } }
+    else fade = Math.max(0, fade - dt * (STORY ? STORY.fadeSpeed() : 1.6));
+    if (STORY) STORY.step(dt, t);
     step(dt, t);
-    R.render(t);
+    if (STORY) STORY.post(dt, t);
+    // a full-screen minigame covers the world: skip drawing it
+    if (!STORY || !STORY.covered()) R.render(t);
     fadeEl.style.opacity = fade.toFixed(3);
     hintT += dt; if (hintT > 9 && (st.speed > 0.5)) hintEl.classList.add('dim');
     requestAnimationFrame(frame);
   }
   if (params.has('manual')) { // tests drive the clock themselves: __game.tick(dt)
-    window.__game.tick = (dt) => { t += dt; fade = 0; fadeEl.style.opacity = 0; if (pending) { actor = load(pending); pending = null; } step(dt, t); R.render(t); };
+    window.__game.tick = (dt) => {
+      t += dt; fade = 0; fadeEl.style.opacity = 0;
+      if (pending) { actor = load(pending); pending = null; if (afterLoad) { const f = afterLoad; afterLoad = null; f(); } }
+      if (STORY) STORY.step(dt, t);
+      step(dt, t);
+      if (STORY) STORY.post(dt, t);
+      if ((!STORY || !STORY.covered()) && !window.__norender) R.render(t);
+    };
     document.body.dataset.ready = '1';
     return;
   }
