@@ -2,6 +2,20 @@
 
 > Look-dev status, decisions and next steps: see [docs/LOOKDEV-NOTES.md](docs/LOOKDEV-NOTES.md).
 
+## Play
+
+**Online:** https://hat000.github.io/BaoGloriaGloriaLiuLiuFengyou/ (the lookbook is at [`lookbook.html`](https://hat000.github.io/BaoGloriaGloriaLiuLiuFengyou/lookbook.html)). It redeploys on every push to `main`.
+
+**On your own computer:** clone or download the repo and double-click `game.html`. No server, install or build step. Any current Chrome, Edge, Firefox or Safari with WebGL2 works.
+
+**As one file to share:** `node tools/bundle.mjs --standalone game.html dist/game.html` writes a single self-contained HTML file you can send to someone, put on a USB stick, or upload to itch.io as an HTML game. Without `--standalone` the bundler writes the artifact form used on claude.ai.
+
+The fonts (JetBrains Mono, Noto Serif SC) come from Google Fonts. Offline, the game waits up to 2.5 s for them and then uses system monospace and serif fonts.
+
+**Controls:** WASD or arrow keys to move, Shift to hurry, 1 / 2 / 3 to change world, drag on touch screens.
+
+**Hosting setup (once):** in the repo's Settings, set the default branch to `main`, then under Pages set Source to "GitHub Actions". `.github/workflows/pages.yml` does the rest.
+
 Look-development for an ASCII game about a soul-guiding lamp (引魂灯) searching for how it died, across three worlds: 阴间 (the underworld), 阳间 (the mortal world) and 天间 (the heavenly realm).
 
 This is **not a prototype yet**. It is a set of style frames and character sheets rendered with the real ASCII renderer the game would use, so the look can be judged and changed before gameplay work starts.
@@ -34,4 +48,5 @@ The camera is orthographic. When it moves, it will be snapped to whole-cell step
 - `src/mesh.js` – geometry builder; `src/props.js` – set pieces; `src/characters.js` – the lamp and the 阴间 cast
 - `src/scenes.js` – the views (three worlds and four character sheets); `src/app.js` – the viewer
 - `tools/shoot.mjs` – render stills with headless Chromium (`node tools/shoot.mjs renders`)
-- `tools/bundle.mjs` – inline everything into `dist/lookbook.html`
+- `tools/bundle.mjs` – inline everything into one HTML file (`--standalone` for a full page that runs anywhere; default is the claude.ai artifact form)
+- `.github/workflows/pages.yml` – bundles `game.html` and `index.html` and deploys them to GitHub Pages on push to `main`
