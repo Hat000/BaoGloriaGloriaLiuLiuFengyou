@@ -7,24 +7,49 @@ const SCENES = {};
 SCENES.yin = (() => {
   const riverZ = (x) => Math.sin(x * 0.17) * 1.1;
   const riverD = (x, z) => Math.abs(z - riverZ(x));
+  // the land is an island in the abyss: past its ragged rim it drops as a sheer cliff into the mist.
+  // edgeD > 0 inside, < 0 beyond the rim. Where the river crosses the rim the edge is straight (a waterfall).
+  const RIM_X = 15.5, RIM_Z = 13.2;
+  const edgeD = (x, z) => {
+    // a rounded rim (corners of radius 5), torn into bays and headlands; straight where the river spills
+    const rag = ((fbm(x * 0.2 + 2, z * 0.2 - 3) - 0.5) * 5 + (fbm(x * 0.8 + 9, z * 0.8) - 0.5) * 1.4) * smoothstep(1.5, 3.5, riverD(x, z));
+    const R = 5, qx = Math.abs(x) - (RIM_X - R), qz = z - (RIM_Z - R);
+    const sd = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - R;
+    return -sd + rag;
+  };
+  // a rocky shelf on the far bank (right), with a sheer face toward the river, like the hill in the reference
+  const shelf = (x, z) => smoothstep(4.2, 7.0, x) * smoothstep(12.5, 10.0, x + 0.0) * smoothstep(-4.6, -6.0, z + (fbm(x * 0.5, 7) - 0.5) * 1.4);
   const H = (x, z) => {
     let h = 0.4 + (fbm(x * 0.12 + 4, z * 0.12 + 9) - 0.5) * 1.0;
     h += smoothstep(6, 16, -z) * 1.6; // far bank rises into the mist
+    // a round hill on the near bank (left), and a lower knoll to the right of the start
+    h += 1.9 * Math.exp(-((x + 9.5) ** 2 + (z - 8.2) ** 2) / 9);
+    h += 0.9 * Math.exp(-((x - 8.5) ** 2 + (z - 9.5) ** 2) / 5);
+    // the shelf: a steep step up (2.6) that the lamp cannot climb from the river side
+    h += 2.6 * shelf(x, z) * smoothstep(0.0, 1.0, (x - 4.2) * 0.35 + 0.3);
+    // the land lifts a little toward the rim, then falls away
+    const ed = edgeD(x, z);
+    h += 0.6 * smoothstep(4, 0.5, ed) * smoothstep(-0.3, 0.5, ed);
     h -= 1.9 * smoothstep(4.4, 2.3, riverD(x, z));
+    h -= 16 * smoothstep(0.3, -1.1, ed);   // deep enough to vanish into the mist
     return h;
   };
   const WATER_Y = -0.35;
   const lampPos = [1.3, H(1.3, 6.4) + 0.9, 6.4];
   // the player. The game moves hero.p and draws the lamp itself (hero.live); the lookbook leaves it here.
   const hero = { p: lampPos.slice(), yaw: Math.PI * 0.85, live: false };
-  const flameAt = () => V.add(hero.p, [0, 0.72, 0.0]);
+  const flameAt = () => V.add(hero.p, [0, hero.live ? 0.42 : 0.72, 0.0]);
   const solids = [];
+  const steep = (x, z) => Math.hypot(H(x + 0.2, z) - H(x - 0.2, z), H(x, z + 0.2) - H(x, z - 0.2)) / 0.4;
   const lanterns = [[-1.25, -5.4], [1.25, -5.4], [-1.25, 5.2], [1.25, 5.2], [-2.6, -10.5], [2.6, -10.5]]
     .map(([x, z]) => [x, H(x, z), z]);
   const boat = [-5.2, WATER_Y, riverZ(-5.2) + 0.3];
+  const lilyAt = [[2.8, 5.0], [0.0, 4.6], [-2.4, 4.4], [3.6, 6.8], [-1.7, 7.2], [5.0, 4.0], [-4.5, 3.8], [2.2, -4.6], [-2.8, -4.3]];
 
   return {
     title: '阴间', subtitle: 'The River of Forgetting',
+    // the shape of the land, for the story's 人间 (the same river, seen in the mortal world)
+    geo: { H, riverZ, riverD, edgeD, steep, WATER_Y, RIM_X, RIM_Z, lanterns, lilyAt },
     camera: { target: [0.4, 0.9, 2.2], pitch: 0.56, yaw: 0.22, viewH: 10.5 },
     shadowBox: { center: [0, 0, 0], half: 22 },
     env: {
@@ -36,18 +61,21 @@ SCENES.yin = (() => {
       wind: 0.6, bg: 0.55, fg: 1.7, sat: 0.06, redKeep: 1, glow: 1.0, vignette: 0.45, rampGamma: 0.8,
       v2: { autoFine: 0.1, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.012, 0.012, 0.016], groundAmt: 0.3, soft: 1, groundSat: 0.06, glyphGain: 1.7, cut: 0.0, contrast: 0.06, ao: 0.45,
         autoFine: 0.2, bigMats: ['VOID'], bigThr: 0.04, jitter: 0.3, halo: 0.3, bloomBg: 0.5, split: 0.07, gamma: 0.8 },
-      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 0.7, 0]), 1.9]] },
+      fine: { zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => hero.live ? [[...V.add(hero.p, [0, 0.6, 0]), 1.7]] : [[...V.add(hero.p, [0, 0.7, 0]), 1.9]] },
     },
     build() {
       const mb = new MeshBuilder();
-      mb.terrain(H, -22, 22, -24, 16, 0.35,
-        (x, z) => V.lerp([0.07, 0.11, 0.1], [0.11, 0.12, 0.1], fbm(x * 0.2, z * 0.2)),
+      mb.terrain(H, -18.5, 18.5, -24, 16, 0.33,   // past the rim only enough for the cliffs to fall into the mist
+        (x, z) => steep(x, z) > 1.1
+          // cliff faces: dark rock in strata, a little lighter on each ledge
+          ? V.mul([0.2, 0.21, 0.22], 0.65 + 0.45 * fbm(x * 0.6, H(x, z) * 2.2) + 0.25 * (Math.sin(H(x, z) * 5.5 + fbm(x, z) * 2) > 0.6 ? 1 : 0))
+          : V.lerp([0.07, 0.11, 0.1], [0.11, 0.12, 0.1], fbm(x * 0.2, z * 0.2)),
         (x, z) => smoothstep(1.4, 0.6, Math.abs(x)) * smoothstep(5.2, 6.5, Math.abs(z)), // stone path to the bridge
-        null,
+        (x, z) => steep(x, z) > 1.1 ? MAT.STONE : MAT.GRASS,
         (x, z) => smoothstep(5.6, 4.0, riverD(x, z)) * (H(x, z) > WATER_Y + 0.15 ? 1 : 0));
       solids.length = 0;
       // water
-      mb.quad([-24, WATER_Y, 6], [24, WATER_Y, 6], [24, WATER_Y, -6], [-24, WATER_Y, -6], [0, 0, 0], MAT.WATER);
+      mb.quad([-RIM_X, WATER_Y, 6], [RIM_X, WATER_Y, 6], [RIM_X, WATER_Y, -6], [-RIM_X, WATER_Y, -6], [0, 0, 0], MAT.WATER);
       // paving on the path
       const r = rng(7);
       for (let z = 5.8; z < 14; z += 0.55) for (let x = -0.9; x <= 0.9; x += 0.6) {
@@ -58,7 +86,8 @@ SCENES.yin = (() => {
         if (r() < 0.2) continue;
         mb.box([x + r.range(-0.08, 0.08), H(x, z) + 0.02, z], [0.5, 0.08, 0.45], V.mul(C.stoneDark, r.range(0.7, 1.1)), MAT.STONE);
       }
-      mb.with(M4.translate(0, WATER_Y + 0.25, 0), () => archBridge(mb, 11, 2.0, 1.5));
+      // the story swaps in its own bridge (wooden planks, some of them rotten): see src/story-cast.js
+      if (this.bridgeFn) this.bridgeFn(mb, WATER_Y + 0.25); else mb.with(M4.translate(0, WATER_Y + 0.25, 0), () => archBridge(mb, 11, 2.0, 1.5));
       lanterns.forEach((p) => { mb.with(M4.translate(...p), () => stoneLantern(mb, C.cyanFire, 0.9)); solids.push({ x: p[0], z: p[2], r: 0.45 }); });
       solids.push({ x: -1.8, z: -12.5, r: 0.4 }, { x: 1.8, z: -12.5, r: 0.4 });
       mb.with(M4.translate(0, H(0, -12.5), -12.5), () => gate(mb, 3.6, 3.6, C.lacquer));
@@ -68,7 +97,7 @@ SCENES.yin = (() => {
       [[-7.5, 9.5, 21], [8.5, 8.5, 22], [-12, -3, 23], [12, -1, 24], [-3.8, -14.5, 25], [4.2, -15.5, 26]]
         .forEach(([x, z, sd]) => { mb.with(M4.translate(x, H(x, z), z), () => deadTree(mb, sd, 1.1)); solids.push({ x, z, r: 0.35 }); });
       // spider lilies near the spirit and along the banks
-      [[2.8, 5.0], [0.0, 4.6], [-2.4, 4.4], [3.6, 6.8], [-1.7, 7.2], [5.0, 4.0], [-4.5, 3.8], [2.2, -4.6], [-2.8, -4.3]]
+      lilyAt
         .forEach(([x, z], i) => mb.with(M4.translate(x, H(x, z), z), () => spiderLilies(mb, 40 + i, 9, 0.55)));
       // boat with the ferryman
       mb.with(M4.chain(M4.translate(...boat), M4.rotY(0.4)), () => {
@@ -88,8 +117,11 @@ SCENES.yin = (() => {
       return mb.build();
     },
     lights(t) {
-      const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + 0.15 * Math.sin(t * 7 + p[0])) }));
-      L.push({ p: flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23)) });
+      // in the game the lights hold perfectly steady: any flicker, or the lamp's idle bob, re-cuts the
+      // ground's glyphs everywhere the light reaches. The light sits where the lamp is, not where it bobs.
+      const L = lanterns.map((p) => ({ p: V.add(p, [0, 1.1, 0]), r: 6, c: V.mul([0.3, 1.0, 0.85], 1.5 + (hero.live ? 0 : 0.15 * Math.sin(t * 7 + p[0]))) }));
+      const fk = hero.live ? 0 : 1;
+      L.push({ p: hero.lp ? V.add(hero.lp, [0, 0.42, 0]) : flameAt(), r: 6.5, c: V.mul([0.7, 0.95, 1.05], 1.1 + fk * (0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 23))) });
       L.push({ p: V.add(boat, [0.4, 2.4, -0.2]), r: 4.0, c: [0.4, 0.9, 1.0] });
       return L;
     },
@@ -111,20 +143,119 @@ SCENES.yin = (() => {
       }
       return out;
     },
+    // ---- play-only life (the game adds these free glyphs; k dims them with the world)
+    gameSprites(t, k = 1) {
+      const out = [], wet = (x, z) => H(x, z) < WATER_Y + 0.05 && !(Math.abs(x) < 1.05 && Math.abs(z) < 5.5);
+      const cot = 1 / Math.tan(0.56);   // the camera's pitch: a reflection lies toward the viewer by height x cot
+      // 1. reflections: lights and the bridge show on the river as broken, wavering streaks
+      const refl = (p, h, col, n, w) => {
+        for (let i = 0; i < n; i++) {
+          const z = p[2] + (h + i * 0.3) * cot, ph = t * 1.4 + i * 1.7 + p[0];
+          const x = p[0] + Math.sin(ph) * 0.12 * (1 + i * 0.25) + (hash2(i, p[0] * 7 | 0) - 0.5) * w;
+          if (!wet(x, z)) continue;
+          const f = (1 - i / n) * (0.55 + 0.45 * Math.sin(t * 2.1 + i * 2.3 + p[2]));
+          if (f < 0.08) continue;
+          out.push({ p: [x, WATER_Y + 0.04, z], c: V.mul(col, f * k), ch: i % 3 === 0 ? '=' : (i % 3 === 1 ? '~' : '-'), size: 0.6 + 0.2 * (1 - i / n), halo: 0.6 * f });
+        }
+      };
+      lanterns.forEach((p) => refl([p[0], WATER_Y, p[2]], p[1] + 1.1 - WATER_Y, [0.3, 0.95, 0.85], 8, 0.35));
+      if (hero.lp) refl([hero.lp[0], WATER_Y, hero.lp[2]], hero.lp[1] + 0.4 - WATER_Y, [0.7, 0.9, 0.95], 12, 3.2);
+      refl([boat[0] + 0.4, WATER_Y, boat[2] - 0.2], 2.4, [0.3, 0.7, 0.75], 6, 0.3);
+      // the bridge: its dark arch drawn again on the water, a row of dim strokes each side
+      for (let i = 0; i < 22; i++) {
+        const zb = -5.3 + i * 0.5, hb = 0.25 + 1.5 * Math.sin(((zb + 5.5) / 11) * Math.PI);
+        for (const sx of [-1, 1]) {
+          const x = sx * (1.05 + 0.1 * Math.sin(t * 1.1 + i)), z = zb + hb * cot;
+          if (!wet(x, z)) continue;
+          out.push({ p: [x, WATER_Y + 0.04, z], c: V.mul([0.3, 0.36, 0.38], (0.5 + 0.3 * Math.sin(t * 1.7 + i * 1.3)) * k), ch: i % 2 ? '-' : '_', size: 0.5, halo: 0.1 });
+        }
+      }
+      // 2. wandering souls: pale figures drift from the fields to the bridge and over it, and fade into the mist
+      for (let i = 0; i < (this.noWander ? 0 : 6); i++) {
+        const T = 46, life = ((t + hash2(i, 81) * T) % T) / T;
+        const sx = (hash2(i, 83) - 0.5) * 18, sz = 7 + hash2(i, 85) * 4;
+        // from the field to the foot of the bridge (first half), then across it toward the gate
+        let x, z;
+        if (life < 0.45) { const u = life / 0.45; x = sx + (0.3 * (i % 2 ? 1 : -1) - sx) * u; z = sz + (5.9 - sz) * u; }
+        else { const u = (life - 0.45) / 0.55; x = 0.3 * (i % 2 ? 1 : -1); z = 5.9 - u * 17.5; }
+        x += Math.sin(t * 0.6 + i * 2) * 0.15;
+        let y = H(x, z);
+        if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) y = Math.max(y, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
+        y += 0.15 + Math.sin(t * 1.3 + i) * 0.05;
+        const fade = Math.min(1, life * 8, (1 - life) * 4) * 0.95 * k;
+        if (fade <= 0.02) continue;
+        const c = [0.55, 0.66, 0.7].map((v) => v * fade), sw = Math.sin(t * 2 + i) * 0.04;
+        out.push({ p: [x, y + 1.0, z], c, ch: 'o', size: 0.55, halo: 0.5 });
+        out.push({ p: [x - 0.1, y + 0.72, z], c, ch: '(', size: 0.55, halo: 0.4 });
+        out.push({ p: [x + 0.1, y + 0.72, z], c, ch: ')', size: 0.55, halo: 0.4 });
+        out.push({ p: [x + sw, y + 0.45, z], c: V.mul(c, 0.8), ch: ')', size: 0.5, halo: 0.3 });
+        out.push({ p: [x - sw * 2, y + 0.2, z], c: V.mul(c, 0.55), ch: "'", size: 0.4, halo: 0.2 });
+      }
+      // 3. the spider lilies glow: a faint red light hangs over each cluster, motes rising from it
+      lilyAt.forEach(([x, z], j) => {
+        for (let i = 0; i < 3; i++) {
+          const life = (t * 0.12 + hash2(i, 90 + j)) % 1;
+          const px = x + (hash2(i, 91 + j) - 0.5) * 1.0 + Math.sin(t * 0.5 + i) * 0.1, pz = z + (hash2(i, 93 + j) - 0.5) * 0.8;
+          out.push({ p: [px, H(px, pz) + 0.3 + life * 1.1, pz], c: V.mul([0.9, 0.12, 0.08], Math.sin(life * Math.PI) * 1.0), ch: '.', size: 0.5, halo: 0.9 });
+        }
+      });
+      // petals floating down the river with the current
+      for (let i = 0; i < 26; i++) {
+        const x = ((hash2(i, 95) * 30 + t * (0.18 + 0.1 * hash2(i, 96))) % 30) - 15;
+        const z = riverZ(x) + (hash2(i, 97) - 0.5) * 3.2 + Math.sin(t * 0.4 + i) * 0.15;
+        if (!wet(x, z)) continue;
+        out.push({ p: [x, WATER_Y + 0.05, z], c: V.mul([0.95, 0.12, 0.08], 0.95), ch: i % 3 ? ',' : "'", size: 0.55, rot: t * 0.3 + i, halo: 0.35 });
+      }
+      // 5. waterfalls: where the river reaches the rim it pours over the cliff into the mist
+      for (const side of [-1, 1]) {
+        const xr = side * RIM_X;
+        for (let c = 0; c < 12; c++) {
+          const zc = riverZ(xr) - 2.2 + c * 0.4;
+          for (let d = 0; d < 9; d++) {
+            const sp = 1.4 + 0.6 * hash2(c, d + 7), u = ((t * sp * 0.35 + hash2(c, d) ) % 1);
+            const y = WATER_Y - u * u * 7.5, x = xr + side * (0.15 + u * 0.6);
+            const f = (1 - u) * (0.5 + 0.5 * hash2(c + 3, d)) * k;
+            out.push({ p: [x, y, zc + (hash2(c, d + 3) - 0.5) * 0.3], c: V.mul([0.5, 0.62, 0.66], f), ch: u < 0.15 ? '~' : (d % 3 ? '|' : ':'), size: 0.55, halo: 0.3 });
+          }
+        }
+      }
+      // 4. paper money (纸钱): pale squares tumbling slowly down through the lamp's light
+      if (hero.lp) {
+        const [hx, hy, hz] = hero.lp;
+        for (let i = 0; i < 16; i++) {
+          const fall = 0.22 + 0.12 * hash2(i, 101), span = 6;
+          const y0 = (hash2(i, 103) * span - t * fall) % span, yy = hy - 1 + (y0 < 0 ? y0 + span : y0);
+          // anchored in the world, wrapped into a box around the lamp
+          const bx = hash2(i, 105) * 12 + Math.sin(t * 0.5 + i) * 0.5, bz = hash2(i, 107) * 9;
+          const x = hx + ((((bx - hx) % 12) + 18) % 12) - 6, z = hz + ((((bz - hz) % 9) + 13.5) % 9) - 4.5;
+          const d = Math.hypot(x - hx, z - hz), lit = Math.max(0, 1 - d / 5);
+          const ph = t * (1.2 + hash2(i, 109)) + i, edge = Math.abs(Math.sin(ph));
+          const near = Math.min(1, (yy - (hy - 1)) * 2, (hy + 5 - yy) * 0.5);
+          if (lit * near < 0.05) continue;
+          out.push({ p: [x, yy, z], c: V.mul([0.8, 0.77, 0.66], (0.35 + 0.8 * lit) * near * k), ch: edge > 0.6 ? '=' : (edge > 0.25 ? '/' : '-'), size: 0.6, rot: Math.sin(ph * 0.7) * 0.8, halo: 0.25 });
+        }
+      }
+      return out;
+    },
     // ---- play: where the lamp may go and what it floats over
     game: {
       hero, solids, form: 'lamp',
       camera: { pitch: 0.56, yaw: 0.22, viewH: 10.5, lead: [0, 0, -1.6] },
-      bounds: [-13, 13, -13.6, 12],
+      bounds: [-15, 15, -13.6, 13],
       speed: 3.2, radius: 0.4,
       // the lamp floats a little above whatever is under it: ground, or the deck of the bridge
       ground(x, z) {
         let g = H(x, z);
         if (Math.abs(x) < 0.9 && Math.abs(z) < 5.5) g = Math.max(g, WATER_Y + 0.25 + 1.5 * Math.sin(((z + 5.5) / 11) * Math.PI));
-        return g + 0.9;
+        return g + 0.8;
       },
+      surface(x, z) { return this.ground(x, z) - 0.8; },   // what lies under the lamp (ground life sits on it)
       // the river of forgetting can only be crossed on the bridge
-      blocked(x, z) { return !(Math.abs(x) < 0.85 && Math.abs(z) < 5.5) && H(x, z) < WATER_Y + 0.12; },
+      // ...and the lamp keeps back from the rim of the world and cannot climb a cliff face
+      blocked(x, z) {
+        if (Math.abs(x) < 0.85 && Math.abs(z) < 5.5) return false;
+        return H(x, z) < WATER_Y + 0.12 || edgeD(x, z) < 0.9 || steep(x, z) > 1.3;
+      },
       exits: [{ x: 0, z: -12.6, r: 1.2, to: 'yang', text: '穿过鬼门 · through the gate to 阳间' }],
     },
     labels: [],
@@ -268,7 +399,7 @@ SCENES.yang = (() => {
       wind: 0.6, bg: 0.5, fg: 1.5, glow: 1.0, vignette: 0.5, rampGamma: 0.85, rampScale: 0.9, sat: 1.3, tile: 4.2, strokes: true,
       v2: { fineMats: ['GRASS', 'ROOF', 'BRUSH', 'LEAF'], autoFine: 0.08, pack: 1.25, minTone: 0.1, darkGlow: 0.6, glowLod: 2, crisp: 0, key: 0, ground: [0.006, 0.009, 0.014], groundAmt: 0.3, soft: 1, glyphGain: 1.9, cut: 0.06, contrast: 0.08, ao: 0.45,
         autoFine: 0.14, bigMats: ['VOID'], bigThr: 0.05, jitter: 0.35, halo: 0.3, bloomBg: 0.7, split: 0.06 },
-      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => [[...V.add(hero.p, [0, 1.4, 0]), 2.0], [...lanternAt(), 0.9]] },
+      pure: true, pureGain: 2.1, pureCut: 0.07, glowBg: 0.3, glowLod: 2.5, bloomBg: 0.7, fine: { mats: ['GLASS', 'PAPER'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK'], zones: () => hero.live ? [[...V.add(hero.p, [0, 1.2, 0]), 1.8], [...lanternAt(), 0.8]] : [[...V.add(hero.p, [0, 1.4, 0]), 2.0], [...lanternAt(), 0.9]] },
     },
     build() {
       const mb = new MeshBuilder();
@@ -363,9 +494,10 @@ SCENES.yang = (() => {
       bounds: [-12.5, 12.5, -12, 10],
       speed: 2.6, radius: 0.35,
       ground: (x, z) => H(x, z),
+      surface: (x, z) => H(x, z),
       blocked: () => false,
       // the lantern on its stick, in the person's own frame (x right, z forward, already scaled)
-      glowLocal: [0.48, 1.58, 1.29],
+      glowLocal: [0.42, 1.37, 1.12],
       exits: [{ x: laneX(-10.6), z: -10.6, r: 1.1, to: 'tian', text: '登天 · up the lane to 天间' }],
     },
     labels: [],
@@ -419,7 +551,7 @@ SCENES.tian = (() => {
       flowers: { a: [1, 0.9, 0.6], b: [1, 1, 1], density: 0.0 },
       strokes: true, pure: true, ink: true, wb: [1, 0.95, 0.88], ground2: [0.06, 0.055, 0.05], glowBg: 1.0, glowLod: 3, bloomBg: 0.6, glow: 0.5,
       inkPaper: 0.7,
-      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: () => [[...hero.p, 3.0]] },
+      fine: { mats: ['GOLD'], zoneMats: ['CLOTH','SKIN','FUR','GLASS','PAPER','METAL','WOOD','GOLD','FIRE','GHOST','SPARK','CLOUD','EYE','SILK'], zones: () => [[...hero.p, hero.live ? 2.6 : 3.0]] },
       wind: 0.5, fg: 1.3, vignette: 0.35, rampGamma: 0.85, rampScale: 0.95, sat: 1.5,
       voidTop: [0.86, 0.85, 0.82], ao: 0.15, tile: 1.6,
       v2: { voidFill: 0.05, contrast: 0.12, deep: 0.15, pack: 1.25, autoFine: 0.06, minTone: 0.2, darkGlow: 0.7, glowLod: 2.5, crisp: 0, key: 2, ground: [0.46, 0.53, 0.64], glyphGain: 1.5, groundAmt: 0.15, soft: 1, groundSat: 1.8, ink: 1.2, paper: 0.8, edge: 0.6, shadow: 1, density: 1.0,
@@ -507,6 +639,7 @@ SCENES.tian = (() => {
       speed: 4.2, radius: 0.6,
       // the pig glides a little above the steps, so it rises as it climbs toward the hall
       ground: (x, z) => clamp((z0 - z) / run, 0, N) * rise + 2.6 + (z < topZ ? 0.4 : 0),
+      surface: (x, z) => clamp((z0 - z) / run, 0, N) * rise + (z < topZ ? 0.4 : 0),
       blocked: () => false,
       exits: [{ x: 0, z: topZ - 2.6, r: 1.6, to: 'yin', text: '归 · back down to 阴间' }],
     },

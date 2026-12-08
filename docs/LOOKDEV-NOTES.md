@@ -161,3 +161,50 @@ The camera moves only in whole steps of 2 cells across the screen, so every surf
 `node tools/jitter.mjs <world>` pans one pixel per frame with the clock frozen and measures change beyond the pan. Mean change per frame (0-255 scale): 阴间 0.07 snapped against 19.2 unsnapped; 阳间 0.07; 天间 0.15. The small spike on each 2-cell step is the widest bloom mip. `?nosnap` in the page shows the old behaviour.
 
 `node tools/play.mjs <outDir> <world> "w:2,d+shift:1" [every]` holds keys for a number of seconds and saves frames.
+
+### Round 2 of the playable (Fengyou's notes)
+
+- **Every cell carries a glyph** (rule from Fengyou: a cell that is only glow breaks the ASCII feel). In `src/v2.js`, a cell left empty gets the faintest stipple (`. ` ' , :`, or `: - ~ = ;` in a double-size cell), and every glyph sits at least `floor` (0.12) off its ground, so dark patches still read as marks. On by default (`fill`, `floor` in `env.v2`), so the lookbook follows the rule too.
+- **Smaller heroes:** lamp 2.4 → 2.0, person 1.5 → 1.3, pig 1.3 → 1.1 (`HERO_SCALE` in `src/game.js`).
+- **More detail:** the game samples the G-buffer at 8x8 per cell (`env.v2.ss`, lookbook stays at 4x4), so half-size glyphs match a real 4x4 shape. The player is flagged in the G-buffer (`uHero`, `S.w = 1`). In the dark worlds its cells get sharper contours and richer colour (`heroDetail`), and its silhouette a dark rim of ground (`rim`, off on 天间's toned ground). `?ss=4` and `?nodetail` in the page switch these off.
+- **Animation:** pose options on the characters (defaults leave the lookbook pixel-identical): `soulLamp` `tassel`, `person` `arm`, `lanternSwing`, `head`, `stride`, `flyingPig` `paddle`, `paddleAmt`, `ear`, `wag`. The game bakes keyframe sets per form:
+  - Lamp: 25 tassel poses driven by a damped pendulum on the lamp's acceleration, a blink every few seconds, a quicker bob while moving, and a slow look-around after standing still.
+  - Person: 16-frame walk and run cycles (Shift) on distance travelled, so feet don't slide. The free arm swings, the lantern rocks or streams back, and the body leans and rolls when running. A 7-second idle loop breathes, lets the lantern drift and looks to each side.
+  - Pig: 12-frame paddle cycles, soft while drifting (ears flopped forward, tail wagging) and hard while flying (ears blown back). It banks into turns and rears slightly when it stops.
+
+## Round 3 of the playable: speed, dense strokes, quiet glow
+
+Fengyou's feedback on round 2: it was laggier, and not as detailed as the reference, where the grass is almost all ASCII strokes and the character is drawn in tiny dense glyphs. The glow should be only a quiet cheat.
+
+- **Speed.** 8×8 sampling per cell was the lag, so the game is back to 4×4. The cell passes now skip cells their glyph size will never be used for. The composite reads one resolved level per cell instead of recomputing it for each neighbour, and the background and glow are computed once in a half-cell "wash" pass instead of about 24 samples per pixel. In swiftshader that is about 770 ms a frame against round 1's 815 to 887.
+- **Line strokes.** Grass and brush cells can draw a free line segment (glyph codes 200 to 231 encode 32 angles) along the stroke direction, so fields read as long, thin, coloured blades. `?nolines` turns it off.
+- **Hero detail.** Where the player covers a cell, it is drawn with quarter-size glyphs (a fourth cell pass). `?noquarter` turns it off.
+- **Glow.** In the game, ground wash, background bloom, halos and env glow are scaled to about 35% (`?glow=0..1`). The lookbook is unchanged.
+- Jitter test: 阴间 0.035 mean change per frame beyond the pan.
+
+## Round 4 of the playable: glyphs that follow form
+
+Fengyou on round 3: the quarter-size glyphs on the character were too much detail and read as pixels, not ASCII ("align the ascii with the frequency of details"); the grass needed more high-frequency detail; the person's animation looked odd. In the reference, the lines on the character's clothes run parallel with the glyphs, which are off the grid, so they form clean curves.
+
+- **Surface glyphs** (`env.v2.heroSurf`, `?nosurf` for the grid): the player is drawn in half-size glyphs laid on its own surface. Rows are cuts of the mesh by evenly spaced planes (horizontal on its sides, depth planes on its tops); along each row a glyph sits wherever the row crosses a lattice plane fixed in the mesh's own space, so the glyphs stay put on the body as it moves. Each glyph takes its colour and depth from the G-buffer, so it is lit like the world and hidden by whatever is nearer. Spacing is set in screen cells, and the points are rebuilt when the window changes size. Skin, eyes and highlights get finer rows (0.6×), so the detail follows the frequency of the form. The grid leaves the player's cells empty. Mesh normals are not reliably outward (blobs point in), so visibility uses depth only.
+- **Grass:** each line cell throws two blades of different length, lean and shade, reaching two rows up and down (the composite now looks at 3×5 neighbours, but only for lines in the outer rows). Fewer cells fall back to flecks, and blade hashes are keyed to the world.
+- **Walk:** the person was tipping forward about 17° while walking, because it shared `st.lean` with the floating forms. It now has its own lean. The gait meshes have a hip swing, a knee bend on the forward swing (so the foot lifts), a shoulder turn, and the body sits on the lowest foot, which gives the rise and fall.
+- Jitter: 阴间 0.036, 阳间 0.040. Swiftshader: 阳间 1029 ms per frame, against 910 with `?nosurf&nolines`.
+
+## Playable rounds 5–6 (阴间)
+
+- **Still ground.** When the player stands still, only things that move change glyphs: water, trees, lilies, souls, falling paper and the lamp. Sources we removed:
+  - Grass wind (`env.grassWind` 0) and mist drift (`env.fogDrift` 0).
+  - Light flicker, and the lamp light riding the idle bob (`hero.lp` is the steady light position).
+  - Swaying willow shadows (`env.shadowWind` 0).
+  - The lamp's own shadow bobbing (`actor.shadowModel`).
+
+  To find a new source, use `?dbg=` bits (1 lights, 2 wind, 4 particles, 8 sprites) with a frame diff.
+- **Distance fog follows the snapped camera again.** A fixed fog origin (`?fogref`) buried the red gate in mist, and Fengyou loves that red. Reds also skip the 阴间 dimming in the composite.
+- **Outlines** (`v2.outline`, `outlineMats`): on a silhouette cell (in front of something farther), a `- _ | / \` glyph is placed along the edge and nudged off the grid onto it, brighter than the face.
+- **Lamp reveal** (`v2.reveal`, `?reveal=` radius): inside the lamp's reach every cell is half-size; in its heart, detailed non-grass cells are quarter-size.
+- **Life** (`scene.gameSprites`, `?nolife2`):
+  - Reflections of the lanterns, lamp, boat and bridge on the river.
+  - Wandering souls crossing the bridge to the gate.
+  - Red motes over the lilies, and petals on the current.
+  - Paper money tumbling in the lamp light.

@@ -169,12 +169,15 @@ function soulLamp(mb, o = {}) {
   // bronze base and drip
   mb.tube([0, Y0 - 0.05, 0], [0, Y0 + 0.01, 0], 0.2, 0.2, 12, LAMP.bronze, MAT.METAL, 0, { cap: false });
   mb.tube([0, Y0 - 0.05, 0], [0, Y0 - 0.12, 0], 0.2, 0.06, 6, LAMP.bronzeDark, MAT.METAL);
-  // red tassel: knot + strands
-  mb.blob([0, Y0 - 0.17, 0], [0.04, 0.05, 0.04], { col: PAL.red, mat: MAT.PAPER, aux: 0.6, noise: 0, lat: 4, lon: 6 });
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * TAU;
-    mb.tube([0, Y0 - 0.2, 0], [Math.cos(a) * 0.06, Y0 - 0.45, Math.sin(a) * 0.06], 0.02, 0.01, 3, PAL.red, MAT.PAPER, 0.6);
-  }
+  // red tassel: knot + strands. o.tassel = [forward, side] swing in radians (the game swings it)
+  const [tf, ts] = o.tassel || [0, 0];
+  mb.with(M4.chain(M4.translate(0, Y0 - 0.12, 0), M4.rotX(tf), M4.rotZ(ts), M4.translate(0, -(Y0 - 0.12), 0)), () => {
+    mb.blob([0, Y0 - 0.17, 0], [0.04, 0.05, 0.04], { col: PAL.red, mat: MAT.PAPER, aux: 0.6, noise: 0, lat: 4, lon: 6 });
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * TAU, fl = 1 + 0.6 * Math.hypot(tf, ts);   // strands fan out as it swings
+      mb.tube([0, Y0 - 0.2, 0], [Math.cos(a) * 0.06 * fl, Y0 - 0.45, Math.sin(a) * 0.06 * fl], 0.02, 0.01, 3, PAL.red, MAT.PAPER, 0.6);
+    }
+  });
   // face on the front paper: two soft dark eyes (shadows of the flame's "gaze")
   const eye = o.eyes || 'open';
   for (const sx of [-1, 1]) {
@@ -196,12 +199,37 @@ const PERSON = { jacket: hex('#2c3f6e'), jacketTrim: hex('#c9b78f'), trousers: h
   skin: hex('#d9a982'), hair: hex('#14110f'), sash: hex('#b8862f') };
 function person(mb, o = {}) {
   const step = o.step || 0; // walk pose, -1..1
+  // optional pose (all default to the lookbook pose): arm swing -1..1, lantern swing (radians),
+  // head turn (radians), stride length scale
+  const arm = o.arm || 0, lsw = o.lanternSwing || 0, head = o.head || 0, stride = o.stride ?? 1;
   // legs + shoes
-  for (const sx of [-1, 1]) {
-    const sw = step * sx * 0.18;
+  if (o.walk !== undefined) {
+    // a real gait (the game): each leg swings from the hip and bends at the knee while it travels forward,
+    // so the swinging foot lifts off the ground; the body sits on whichever foot is lowest, which gives
+    // the natural rise and fall of a walk
+    const legs = [-1, 1].map((sx) => {
+      const ph = o.walk + (sx > 0 ? Math.PI : 0);
+      const a = Math.sin(ph) * 0.33 * stride, k = Math.max(0, Math.cos(ph)) * (0.55 + 0.45 * stride) + 0.06;
+      const hip = [sx * 0.1, 0.82, 0], T = 0.38;
+      const knee = [sx * 0.105, hip[1] - T * Math.cos(a), T * Math.sin(a)];
+      const foot = [sx * 0.11, knee[1] - T * Math.cos(a - k), knee[2] + T * Math.sin(a - k)];
+      return { sx, hip, knee, foot, a, k };
+    });
+    const drop = Math.min(...legs.map((l) => l.foot[1])) - 0.08;
+    mb.push(M4.translate(0, -drop, 0));
+    for (const l of legs) {
+      mb.tube(l.hip, l.knee, 0.1, 0.085, 7, PERSON.trousers, MAT.CLOTH, 0.1);
+      mb.tube(l.knee, l.foot, 0.085, 0.075, 7, PERSON.trousers, MAT.CLOTH, 0.1);
+      mb.with(M4.chain(M4.translate(l.foot[0], l.foot[1] - 0.03, l.foot[2]), M4.rotX(-(l.a - l.k) * 0.6)), () =>
+        mb.blob([0, 0, 0.05], [0.07, 0.05, 0.12], { col: PERSON.shoe, mat: MAT.CLOTH, noise: 0, lat: 4, lon: 6 }));
+    }
+  } else for (const sx of [-1, 1]) {
+    const sw = step * sx * 0.18 * stride;
     mb.tube([sx * 0.1, 0.82, 0], [sx * 0.11, 0.08, sw], 0.1, 0.075, 7, PERSON.trousers, MAT.CLOTH, 0.1);
     mb.blob([sx * 0.11, 0.05, sw + 0.05], [0.07, 0.05, 0.12], { col: PERSON.shoe, mat: MAT.CLOTH, noise: 0, lat: 4, lon: 6 });
   }
+  // the upper body turns a little against the stride
+  if (o.walk !== undefined) mb.push(M4.chain(M4.translate(0, 0.9, 0), M4.rotY(Math.sin(o.walk) * 0.1 * stride), M4.translate(0, -0.9, 0)));
   // jacket (褂) with flared hem, crossed collar, sash
   mb.tube([0, 0.62, 0], [0, 0.95, 0], 0.27, 0.2, 12, PERSON.jacket, MAT.CLOTH, (p) => clamp(1.0 - p[1], 0, 0.4), { rings: 2 });
   mb.tube([0, 0.95, 0], [0, 1.38, 0], 0.2, 0.2, 12, PERSON.jacket, MAT.CLOTH, 0, { rings: 2 });
@@ -211,18 +239,30 @@ function person(mb, o = {}) {
   mb.tube([0.14, 1.4, 0.12], [0.0, 1.18, 0.2], 0.03, 0.03, 4, PERSON.jacketTrim, MAT.CLOTH);
   // sash ends hanging
   mb.tube([0.12, 0.92, 0.2], [0.16, 0.6, 0.22], 0.04, 0.03, 4, PERSON.sash, MAT.CLOTH, 0.6);
-  // arms: left relaxed, right holding the lantern stick forward
-  mb.tube([-0.25, 1.36, 0], [-0.32, 1.0, 0.04], 0.08, 0.1, 6, PERSON.jacket, MAT.CLOTH, 0.2);
-  mb.tube([-0.32, 1.0, 0.04], [-0.31, 0.78, 0.08], 0.1, 0.06, 6, PERSON.jacket, MAT.CLOTH, 0.3);
-  mb.blob([-0.31, 0.74, 0.09], [0.045, 0.05, 0.045], { col: PERSON.skin, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
-  mb.tube([0.25, 1.36, 0], [0.33, 1.08, 0.18], 0.08, 0.09, 6, PERSON.jacket, MAT.CLOTH, 0.2);
-  mb.tube([0.33, 1.08, 0.18], [0.3, 1.0, 0.38], 0.09, 0.06, 6, PERSON.jacket, MAT.CLOTH, 0.2);
-  mb.blob([0.3, 0.99, 0.42], [0.045, 0.05, 0.045], { col: PERSON.skin, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
-  if (o.lantern !== false) {
-    mb.tube([0.3, 0.95, 0.42], [0.32, 1.35, 0.85], 0.015, 0.015, 3, C.barkDark, MAT.WOOD);
-    mb.with(M4.translate(0.32, 1.05, 0.86), () => paperLantern(mb, [1.0, 0.86, 0.6], 0.45));
-  }
-  // neck, head, ears
+  // arms: left arm relaxed (it swings against the stride), right holding the lantern stick forward
+  const shoulder = (x, rot, fn) => mb.with(M4.chain(M4.translate(x, 1.36, 0), rot, M4.translate(-x, -1.36, 0)), fn);
+  shoulder(-0.25, M4.rotX(-arm * 0.55), () => {
+    mb.tube([-0.25, 1.36, 0], [-0.32, 1.0, 0.04], 0.08, 0.1, 6, PERSON.jacket, MAT.CLOTH, 0.2);
+    mb.with(M4.chain(M4.translate(-0.32, 1.0, 0.04), M4.rotX(-Math.max(0, -arm) * 0.5), M4.translate(0.32, -1.0, -0.04)), () => {
+      mb.tube([-0.32, 1.0, 0.04], [-0.31, 0.78, 0.08], 0.1, 0.06, 6, PERSON.jacket, MAT.CLOTH, 0.3);
+      mb.blob([-0.31, 0.74, 0.09], [0.045, 0.05, 0.045], { col: PERSON.skin, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
+    });
+  });
+  shoulder(0.25, M4.rotX(arm * 0.12), () => {
+    mb.tube([0.25, 1.36, 0], [0.33, 1.08, 0.18], 0.08, 0.09, 6, PERSON.jacket, MAT.CLOTH, 0.2);
+    mb.tube([0.33, 1.08, 0.18], [0.3, 1.0, 0.38], 0.09, 0.06, 6, PERSON.jacket, MAT.CLOTH, 0.2);
+    mb.blob([0.3, 0.99, 0.42], [0.045, 0.05, 0.045], { col: PERSON.skin, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
+    if (o.lantern !== false) {
+      mb.tube([0.3, 0.95, 0.42], [0.32, 1.35, 0.85], 0.015, 0.015, 3, C.barkDark, MAT.WOOD);
+      // the lantern hangs from the tip of the stick and swings like a pendulum
+      mb.with(M4.chain(M4.translate(0.32, 1.35, 0.85), M4.rotX(lsw), M4.translate(-0.32, -1.35, -0.85)), () => {
+        if (lsw) mb.tube([0.32, 1.35, 0.85], [0.32, 1.2, 0.86], 0.008, 0.008, 3, C.barkDark, MAT.WOOD);
+        mb.with(M4.translate(0.32, 1.05, 0.86), () => paperLantern(mb, [1.0, 0.86, 0.6], 0.45));
+      });
+    }
+  });
+  // neck, head, ears (the head can turn to look around)
+  mb.push(M4.chain(M4.translate(0, 1.47, 0), M4.rotY(head), M4.translate(0, -1.47, 0)));
   mb.tube([0, 1.42, 0.01], [0, 1.52, 0.02], 0.06, 0.06, 6, PERSON.skin, MAT.SKIN);
   mb.blob([0, 1.65, 0.03], [0.13, 0.155, 0.135], { col: PERSON.skin, mat: MAT.SKIN, noise: 0.02, lat: 7, lon: 10 });
   for (const sx of [-1, 1]) mb.blob([sx * 0.13, 1.64, 0.0], [0.025, 0.04, 0.03], { col: PERSON.skin, mat: MAT.SKIN, noise: 0, lat: 3, lon: 5 });
@@ -237,6 +277,8 @@ function person(mb, o = {}) {
   mb.tube([-0.07, 1.84, -0.03], [0.07, 1.84, -0.03], 0.03, 0.03, 4, PAL.red, MAT.CLOTH);
   mb.tube([0.0, 1.84, -0.08], [0.06, 1.62, -0.2], 0.025, 0.015, 3, PAL.red, MAT.CLOTH, 0.9);
   mb.tube([0.0, 1.84, -0.08], [-0.05, 1.58, -0.17], 0.025, 0.015, 3, PAL.red, MAT.CLOTH, 0.9);
+  mb.pop();
+  if (o.walk !== undefined) { mb.pop(); mb.pop(); }
 }
 
 // 天间 form: the flying pig (天蓬). Just the pig, and a cute one: a round body, a big head,
@@ -246,6 +288,8 @@ const PIG = { skin: hex('#f6c2b6'), skinDark: hex('#eaa89b'), ear: hex('#e38a80'
   nose: hex('#ee9d95'), nostril: hex('#7a3434'), cheek: hex('#f07f86'), hoof: hex('#8a5a50'),
   eye: [0.05, 0.03, 0.04], cloud: [1, 0.96, 0.93] };
 function flyingPig(mb, o = {}) {
+  // optional pose: paddle phase (radians) and amount for the legs, ear lift (radians, + = blown back), tail wag
+  const pd = o.paddle || 0, pk = o.paddleAmt ?? 0, earUp = o.ear || 0, wag = o.wag || 0;
   mb.push(M4.translate(0, 0.25, 0));
   const S = { mat: MAT.SKIN, noise: 0.015 };
   // body: a round, plump bean
@@ -266,21 +310,25 @@ function flyingPig(mb, o = {}) {
     // rosy cheeks
     mb.blob([sx * 0.3, hy - 0.1, hz + 0.26], [0.1, 0.07, 0.05], { col: PIG.cheek, mat: MAT.SKIN, noise: 0, lat: 3, lon: 6 });
     // big floppy ears: rooted at the top corners of the head, flopping forward over the eyes
-    mb.with(M4.chain(M4.translate(sx * 0.3, hy + 0.34, hz + 0.02), M4.rotZ(sx * -0.6), M4.rotX(0.5)), () => {
+    mb.with(M4.chain(M4.translate(sx * 0.3, hy + 0.34, hz + 0.02), M4.rotZ(sx * -0.6), M4.rotX(0.5 - earUp)), () => {
       mb.blob([sx * 0.15, 0.02, 0.12], [0.24, 0.05, 0.26], { col: PIG.ear, mat: MAT.SKIN, noise: 0.02, lat: 5, lon: 10, aux: 0.4 });
       mb.blob([sx * 0.22, -0.03, 0.32], [0.16, 0.045, 0.16], { col: PIG.ear, mat: MAT.SKIN, noise: 0.02, lat: 4, lon: 8 });
       mb.blob([sx * 0.15, -0.035, 0.16], [0.15, 0.02, 0.18], { col: PIG.earIn, mat: MAT.SKIN, noise: 0, lat: 3, lon: 8 });
     });
   }
   // four stubby legs, paddling the air
-  for (const sx of [-1, 1]) for (const [lz, sw] of [[0.24, 0.06], [-0.46, 0.12]]) {
+  for (const sx of [-1, 1]) for (const [lz, sw, ph] of [[0.24, 0.06, 0], [-0.46, 0.12, Math.PI]]) {
     const top = [sx * 0.28, 0.46, lz], bot = [sx * 0.3, 0.2, lz - sw];
-    mb.tube(top, bot, 0.13, 0.1, 8, PIG.skin, MAT.SKIN, 0, { rings: 2 });
-    mb.blob(V.add(bot, [0, -0.03, 0]), [0.095, 0.05, 0.095], { col: PIG.hoof, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
+    // legs paddle the air in a trot: diagonal pairs move together
+    const a = Math.sin(pd + ph + (sx > 0 ? Math.PI : 0)) * 0.55 * pk;
+    mb.with(M4.chain(M4.translate(...top), M4.rotX(a), M4.translate(...V.mul(top, -1))), () => {
+      mb.tube(top, bot, 0.13, 0.1, 8, PIG.skin, MAT.SKIN, 0, { rings: 2 });
+      mb.blob(V.add(bot, [0, -0.03, 0]), [0.095, 0.05, 0.095], { col: PIG.hoof, mat: MAT.SKIN, noise: 0, lat: 4, lon: 6 });
+    });
   }
   // curly tail
   const tail = [];
-  for (let i = 0; i <= 10; i++) { const a = i * 0.95; tail.push([Math.sin(a) * 0.06, 0.92 + i * 0.012 + Math.cos(a) * 0.06, -0.72 - i * 0.018]); }
+  for (let i = 0; i <= 10; i++) { const a = i * 0.95; tail.push([Math.sin(a) * 0.06 + wag * i * 0.012, 0.92 + i * 0.012 + Math.cos(a) * 0.06, -0.72 - i * 0.018]); }
   for (let i = 0; i < tail.length - 1; i++) mb.tube(tail[i], tail[i + 1], 0.03, 0.026, 5, PIG.skinDark, MAT.SKIN);
   if (o.elegant) {
     // a mount of the heavenly court: red silk collar with a small gold bell, a 披帛 sash that floats

@@ -115,7 +115,7 @@ class AsciiRenderer {
     const pad = this.snap ? 6 : 2;
     let cols = Math.ceil(W / this.cellW) + pad, rows = Math.ceil(H / this.cellH) + pad;
     const v2 = this.useV2();
-    const ss = v2 ? 4 : SS;
+    const ss = v2 ? (this.scene.env.v2.ss || 4) : SS;   // the game samples 8x8 per cell for finer glyph shapes
     if (v2) { cols += cols & 1; rows += rows & 1; }   // double-size glyphs need an even grid
     if (cols === this.cols && rows === this.rows && this.gW && ss === this.ss) return;
     this.cols = cols; this.rows = rows; this.ss = ss;
@@ -141,7 +141,7 @@ class AsciiRenderer {
     const gl = this.gl;
     this.scene = scene;
     if (this.mesh) this.freeMesh(this.mesh);
-    this.mesh = this.uploadMesh(scene.build());
+    this.mesh = this.uploadMesh(scene.build()); this.mesh.data = null;   // only actors keep their vertex data
     this.vao = this.mesh.vao; this.count = this.mesh.count;
     this.actors = [];
   }
@@ -158,20 +158,23 @@ class AsciiRenderer {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, B, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, B, 36);
     gl.bindVertexArray(null);
-    return { vao, vbo, count: data.length / STRIDE };
+    return { vao, vbo, count: data.length / STRIDE, data };
   }
-  freeMesh(m) { this.gl.deleteVertexArray(m.vao); this.gl.deleteBuffer(m.vbo); }
+  freeMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); if (m.surfVbo) { gl.deleteBuffer(m.surfVbo); gl.deleteVertexArray(m.surfVao); } }
   drawAll(prog) {
     const gl = this.gl;
     gl.uniformMatrix4fv(prog.u.uModel, false, M4.ident());
+    if (prog.u.uHero) gl.uniform1f(prog.u.uHero, 0);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
     for (const a of this.actors || []) {
       if (!a.mesh || a.hidden) continue;
-      gl.uniformMatrix4fv(prog.u.uModel, false, a.model);
+      gl.uniformMatrix4fv(prog.u.uModel, false, (prog === this.shadowProg && a.shadowModel) || a.model);
+      if (prog.u.uHero) gl.uniform1f(prog.u.uHero, a.hero ? 1 : 0);
       gl.bindVertexArray(a.mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, a.mesh.count);
     }
+    if (prog.u.uHero) gl.uniform1f(prog.u.uHero, 0);
   }
 
   resize(cssW, cssH) {
@@ -198,7 +201,9 @@ class AsciiRenderer {
       const tr = V.dot(target, rt), tu = V.dot(target, up);
       const kr = Math.round(tr / pr), ku = Math.round(tu / pu);
       target = V.add(target, V.add(V.mul(rt, kr * pr - tr), V.mul(up, ku * pu - tu)));
-      this.resid = [(tr - kr * pr) / wppF, (tu - ku * pu) / wppF];
+      // whole device pixels only: a fractional shift spreads every 1-pixel blade over two pixels at half
+      // strength, so thin strokes dimmed and shimmered while the view moved
+      this.resid = [Math.round((tr - kr * pr) / wppF), Math.round((tu - ku * pu) / wppF)];
       this.camCell = [kr * S, ku * S];
     }
     const eye = V.sub(target, V.mul(f, D));
@@ -234,7 +239,9 @@ class AsciiRenderer {
     gl.uniform3fv(u.uFogCol, F.col); gl.uniform4fv(u.uFog, [F.base, F.density, F.distStart, F.distEnd]);
     gl.uniform1f(u.uFogAmt, F.amt); gl.uniform1f(u.uDistFogAmt, F.distAmt);
     gl.uniform1f(u.uExposure, e.exposure || 1.6);
-    gl.uniform3fv(u.uTarget, cam.target);
+    // distance fog is measured from a fixed point in the game (env.fogRef), not the moving camera,
+    // so the far ground does not change glyphs every time the camera steps
+    gl.uniform3fv(u.uTarget, e.fogRef || cam.target); gl.uniform1f(u.uFogDrift, e.fogDrift ?? 1); gl.uniform1f(u.uGrassWind, e.grassWind ?? 1); gl.uniform1f(u.uGroundDetail, e.groundDetail ?? 0);
     gl.uniform3fv(u.uWaterCol, e.water ? e.water.col : [0, 0, 0]); gl.uniform1f(u.uWaterY, e.water ? e.water.y : -99);
     gl.uniform3fv(u.uDirtCol, e.dirt || [0.2, 0.15, 0.1]);
     const fl = e.flowers || { a: [1, 1, 1], b: [1, 1, 1], density: 0 };
@@ -260,7 +267,7 @@ class AsciiRenderer {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.shadowProg.p);
     gl.uniformMatrix4fv(this.shadowProg.u.uVP, false, this.shadowVP);
-    gl.uniform1f(this.shadowProg.u.uTime, t); gl.uniform1f(this.shadowProg.u.uWind, e.wind ?? 1);
+    gl.uniform1f(this.shadowProg.u.uTime, t); gl.uniform1f(this.shadowProg.u.uWind, e.shadowWind ?? e.wind ?? 1);
     this.drawAll(this.shadowProg);
 
     // ---- G-buffer pass ----

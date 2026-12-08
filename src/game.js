@@ -10,13 +10,39 @@
 const WORLDS = ['yin', 'yang', 'tian'];
 const FORM_NAME = { lamp: '引魂灯 · the lamp', person: '人 · the person', pig: '天蓬 · the flying pig' };
 
-// ---- the player's meshes, built once per form (the person has a walk cycle of 12 poses)
+// ---- the player's meshes. Poses are baked once per form into small keyframe sets and picked per frame.
+// Sizes are under the lookbook's (lamp 2.4 -> 1.4, person 1.5 -> 1.3, pig 1.3 -> 1.1).
+const HERO_SCALE = { lamp: 1.4, person: 1.3, pig: 1.1 };
+const TASSEL = [-0.7, -0.35, 0, 0.35, 0.7];
 function heroMeshes(R, form) {
   const one = (fn) => { const mb = new MeshBuilder(); fn(mb); return R.uploadMesh(mb.build()); };
-  if (form === 'lamp') return [one((mb) => soulLamp(mb, { scale: 2.4 }))];
-  if (form === 'pig') return [one((mb) => mb.with(M4.scale(1.3, 1.3, 1.3), () => flyingPig(mb, { elegant: true })))];
-  const out = [];
-  for (let i = 0; i < 12; i++) out.push(one((mb) => mb.with(M4.scale(1.5, 1.5, 1.5), () => person(mb, { step: Math.sin((i / 12) * TAU) }))));
+  const S = HERO_SCALE[form], sc = (fn) => one((mb) => mb.with(M4.scale(S, S, S), () => fn(mb)));
+  const out = {};
+  if (form === 'lamp') {
+    // the tassel swings on two axes (5 x 5 poses), and the lamp blinks
+    out.tassel = [];
+    for (const tf of TASSEL) for (const ts of TASSEL) out.tassel.push(sc((mb) => soulLamp(mb, { tassel: [tf, ts] })));
+    out.blink = sc((mb) => soulLamp(mb, { eyes: 'closed' }));
+  } else if (form === 'person') {
+    const N = 16;
+    const cyc = (f) => Array.from({ length: N }, (_, i) => { const w = (i / N) * TAU; return sc((mb) => person(mb, f(w, Math.sin(w), Math.cos(w)))); });
+    // walk: hips swing, knees bend on the forward swing so the feet lift, the free arm swings against the
+    // legs, the shoulders turn against the hips, and the lantern rocks on its stick
+    out.walk = cyc((w, s, c) => ({ walk: w, arm: -s * 0.75, lanternSwing: c * 0.1 }));
+    // run: longer stride and higher knees, a big arm swing, the lantern streams back and bounces
+    out.run = cyc((w, s, c) => ({ walk: w, stride: 1.5, arm: -s * 1.4, lanternSwing: -0.35 + Math.cos(2 * w) * 0.12 }));
+    // idle: a slow loop of breathing, the lantern drifting, and a look to each side
+    out.idle = Array.from({ length: 24 }, (_, i) => {
+      const a = (i / 24) * TAU;
+      return sc((mb) => person(mb, { arm: Math.sin(a * 2) * 0.06, lanternSwing: Math.sin(a * 2 + 0.7) * 0.1, head: Math.sin(a) * 0.55 * Math.min(1, Math.abs(Math.sin(a)) * 1.6) }));
+    });
+  } else {
+    // paddling cycles: drifting (soft paddle, ears flopped forward) and flying (fast paddle, ears blown back)
+    const N = 12;
+    out.drift = Array.from({ length: N }, (_, i) => sc((mb) => flyingPig(mb, { elegant: true, paddle: (i / N) * TAU, paddleAmt: 0.35, ear: Math.sin((i / N) * TAU) * 0.06, wag: Math.sin((i / N) * TAU * 2) * 0.8 })));
+    out.fly = Array.from({ length: N }, (_, i) => sc((mb) => flyingPig(mb, { elegant: true, paddle: (i / N) * TAU, paddleAmt: 1, ear: 0.4 + Math.sin((i / N) * TAU * 2) * 0.12, wag: Math.sin((i / N) * TAU) * 1.4 })));
+  }
+  out.all = Object.values(out).flat();
   return out;
 }
 
@@ -63,9 +89,14 @@ function pushOut(x, z, rad, solids) {
   } catch (e) { /* system fonts */ }
 
   let R;
-  try { R = new AsciiRenderer(canvas, { dpr: parseFloat(params.get('dpr')) || undefined }); }
+  // the game draws at up to 1.5 device pixels per CSS pixel: the final composite is the costliest pass and its
+  // cost grows with the square of this, while glyphs stay crisp (?dpr=2 for full retina sharpness)
+  try { R = new AsciiRenderer(canvas, { dpr: parseFloat(params.get('dpr')) || Math.min(window.devicePixelRatio || 1, 1.5) }); }
   catch (e) { const er = document.getElementById('error'); er.hidden = false; er.textContent = e.message; return; }
   R.snap = !params.has('nosnap');   // ?nosnap shows what the camera looks like without the fix
+  // the demo storyline (src/story.js) drives the game unless ?free asks for the open walk through the worlds
+  const STORY = typeof Story !== 'undefined' && !params.has('free') ? Story : null;
+  if (STORY) document.body.classList.add('story');
 
   // ---- input
   const keys = new Set();
@@ -75,7 +106,7 @@ function pushOut(x, z, rad, solids) {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     keys.add(k);
-    if (k === '1' || k === '2' || k === '3') go(WORLDS[+k - 1]);
+    if (!STORY && (k === '1' || k === '2' || k === '3')) go(WORLDS[+k - 1]);
     if (k === 'n' && (cur === 'yang' || cur === 'yangday')) go(cur === 'yang' ? 'yangday' : 'yang', true);
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -91,21 +122,111 @@ function pushOut(x, z, rad, solids) {
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 
   // ---- world state
-  let cur = null, sc = null, G = null, meshes = [], form = null;
-  const st = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, lean: 0, roll: 0, phase: 0, speed: 0 };
+  let cur = null, sc = null, G = null, meshes = {}, form = null;
+  const st = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, lean: 0, roll: 0, phase: 0, speed: 0, idle: 0, run: 0,
+    tas: [0, 0], tasV: [0, 0], blink: 2.5, look: 0, pvx: 0, pvz: 0 };
   const cam = { x: 0, y: 0, z: 0 };
-  let fade = 1, pending = null, exitCool = 0;
+  let fade = 1, pending = null, exitCool = 0, afterLoad = null;
 
   function load(key, keepPos) {
     const prev = st.x, prevZ = st.z;
     cur = key; sc = SCENES[key]; G = sc.game;
     G.hero.live = true;
+    if (sc.env.v2) {
+      // sharper contours on the player in the dark worlds (on 天间's toned ground they thin the pig out)
+      sc.env.v2.heroDetail = params.has('nodetail') || (sc.env.v2.key || 0) > 0.5 ? 0 : 1;
+      // the player is drawn in quarter-size glyphs; grass and needles become free line strokes
+      // the player is drawn in surface glyphs: rows of small glyphs that follow its form (?nosurf for the grid)
+      sc.env.v2.heroSurf = !params.has('nosurf');
+      // the dark rim was for the grid-drawn player; around surface glyphs it reads as the world darkening
+      if (sc.env.v2.heroSurf) sc.env.v2.rim = 0; else delete sc.env.v2.rim;
+      // the lamp is small and is a light: tighter rows, and its glow carried into its glyphs
+      if (G.form === 'lamp') Object.assign(sc.env.v2, { surfPitch: [0.46, 0.4], surfGlyph: [0.52, 0.52], surfEmit: 2.2, surfGain: 1.8 });
+      sc.env.v2.quarter = params.has('quarter');
+      sc.env.v2.lines = !params.has('nolines');
+      if (params.get('ss')) sc.env.v2.ss = +params.get('ss');
+      if (params.get('bladeK')) sc.env.v2.bladeK = +params.get('bladeK');   // grass blade brightness (default 0.82)
+      // glow is only a quiet cheat behind the glyphs (Fengyou): scale the light wash, the bloom between
+      // glyphs and the glyph halos well down from the lookbook values (once per scene)
+      const yin = key === 'yin';
+      const v2 = sc.env.v2, gk = params.has('glow') ? +params.get('glow') : (yin ? 0.2 : 0.35);
+      // 阴间 only (Fengyou): everything but the lamp is darker with less glow, so the lamp's own glow makes it special
+      v2.worldK = params.has('dim') ? +params.get('dim') : (yin ? 0.72 : 1);
+      // 人间 (story): the person gets a faint aura and brighter glyphs so it reads against busy ground (Fengyou)
+      const ren = key.startsWith('ren');
+      v2.surfHalo = params.has('aura') ? +params.get('aura') : (yin ? 0.09 : ren ? 0.06 : 0);
+      if (ren && G.form === 'person') v2.surfGain = params.has('sgain') ? +params.get('sgain') : 1.9;
+      if (!v2.__lookGlow) v2.__lookGlow = { groundAmt: v2.groundAmt ?? 0.5, bloomBg: v2.bloomBg ?? 0.6, halo: v2.halo ?? 0.25, glow: sc.env.glow ?? 1 };
+      const lg = v2.__lookGlow;
+      v2.groundAmt = lg.groundAmt * gk; v2.bloomBg = lg.bloomBg * gk; v2.halo = lg.halo * (0.4 + 0.6 * gk); sc.env.glow = lg.glow * (0.5 + 0.5 * gk);
+    }
+    // small life on the ground: pebbles, fallen petals and leaves, and a little drifting dust, as single
+    // glyphs off the grid (world-anchored, hidden by anything in front)
+    if (!sc.__life && !params.has('nolife')) {
+      const [b0, b1, b2, b3] = G.bounds, pal = {
+        yin: { bits: [["'", [0.62, 0.12, 0.1]], [',', [0.55, 0.1, 0.09]], ['.', [0.32, 0.32, 0.34]], ['o', [0.24, 0.24, 0.26]]], dust: [0.5, 0.62, 0.62] },
+        yang: { bits: [[',', [0.85, 0.52, 0.18]], ['`', [0.78, 0.42, 0.16]], ["'", [0.9, 0.3, 0.22]], ['.', [0.55, 0.52, 0.46]], ['o', [0.45, 0.43, 0.38]]], dust: [0.7, 0.62, 0.42] },
+        tian: { bits: [["'", [0.86, 0.42, 0.5]], [',', [0.8, 0.36, 0.44]], ['`', [0.82, 0.62, 0.22]], ['.', [0.55, 0.5, 0.6]]], dust: [1, 0.96, 0.88] },
+      }[key === 'yangday' ? 'yang' : key] || { bits: [['.', [0.3, 0.3, 0.3]]], dust: [0.6, 0.6, 0.6] };
+      const bits = [];
+      for (let i = 0; bits.length < 700 && i < 8000; i++) {
+        const x = b0 + hash2(i, 41) * (b1 - b0), z = b2 + hash2(i, 43) * (b3 - b2);
+        if (G.blocked(x, z)) continue;
+        const [ch, c] = pal.bits[Math.floor(hash2(i, 47) * pal.bits.length)];
+        const y = (G.surface || G.ground).call(G, x, z);
+        bits.push({ x, z, y, ch, c, rot: (hash2(i, 53) - 0.5) * 2.4, size: 0.45 + hash2(i, 59) * 0.15 });
+      }
+      const base = sc.sprites;
+      sc.__life = true;
+      sc.sprites = (t) => {
+        const out = base ? base(t) : [];
+        if (sc.gameSprites && !params.has('nolife2')) out.push(...sc.gameSprites(t, sc.env.v2.worldK ?? 1));
+        for (const b of bits) {
+          out.push({ p: [b.x, b.y + 0.05, b.z], c: b.c.map((v) => v * (sc.env.v2.worldK ?? 1)), ch: b.ch, size: b.size, rot: b.rot, ink: true, halo: 0.9 });
+        }
+        for (let i = 0; i < 24; i++) {   // dust drifting in the light
+          const ph = hash2(i, 61) * 40, life = (t * 0.05 + hash2(i, 67)) % 1;
+          const x = st.x + (hash2(i, 71) - 0.5) * 16 + Math.sin(t * 0.3 + ph) * 0.8;
+          const z = st.z + (hash2(i, 73) - 0.5) * 12 + Math.cos(t * 0.23 + ph) * 0.8;
+          const y = st.y + 0.3 + life * 2.2;
+          out.push({ p: [x, y, z], c: pal.dust.map((v) => v * 0.55 * Math.sin(life * Math.PI)), ch: '.', size: 0.4, halo: 0.25 });
+        }
+        return out;
+      };
+    }
+    // a still world: mist holds its place, and distance fog is measured from a fixed point (the start)
+    sc.env.fogDrift = 0;
+    if (key === 'yin') {
+      sc.env.grassWind = 0;
+      sc.env.v2.bigMats = [];   // the abyss past the cliffs: mist in small faint marks, not big floating glyphs
+      sc.env.shadowWind = 0;  // swaying willows keep still shadows, so the ground under them does not flicker
+      // lanterns, the bridge and the gate get a line of glyphs along their borders (?outline=)
+      sc.env.v2.outline = params.has('outline') ? +params.get('outline') : 0.9;
+      sc.env.v2.outlineMats = ['STONE', 'WOOD', 'METAL', 'PLANK', 'ROOF'];
+      // the lamp reveals the world: finer glyphs around it (?reveal= radius, 0 for off)
+      const rv = params.has('reveal') ? +params.get('reveal') : 4.5;
+      sc.env.v2.reveal = rv > 0 ? { p: null, r: rv, q: params.has('revealQ') ? +params.get('revealQ') : 0 } : null;
+      // finer ground: a glyph-scale texture, and detailed spots drop to half-size glyphs sooner
+      sc.env.groundDetail = params.has('gd') ? +params.get('gd') : 0.6;
+      sc.env.v2.autoFine = params.has('af') ? +params.get('af') : 0.12;
+    }
+    // distance fog follows the (snapped) camera, so what the lamp walks up to comes out of the mist,
+    // like the red of the ghost gate. It only changes when the camera steps, never while standing still.
+    if (params.has('fogref') && !sc.env.fogRef) { const hm = G.home || G.hero.p; sc.env.fogRef = [hm[0], hm[1], hm[2]]; }
     const camDef = Object.assign({}, G.camera);
     sc.camera = { target: [0, 0, 0], pitch: camDef.pitch, yaw: camDef.yaw, viewH: camDef.viewH };
+    if (params.has('dbg')) {   // debug: freeze parts of the scene to find what changes while standing still
+      const b = +params.get('dbg'), frz = (f) => { let c = null; return (t) => c || (c = f(t)); };
+      if (b & 1 && sc.lights) sc.lights = frz(sc.lights);
+      if (b & 2) sc.env.wind = 0;
+      if (b & 4 && sc.particles) sc.particles = frz(sc.particles);
+      if (b & 8 && sc.sprites) sc.sprites = frz(sc.sprites);
+    }
     R.loadScene(sc);
-    if (form !== G.form) { meshes.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
-    const actor = { mesh: meshes[0], model: M4.ident() };
+    if (form !== G.form) { if (meshes.all) meshes.all.forEach((m) => R.freeMesh(m)); meshes = heroMeshes(R, G.form); form = G.form; }
+    const actor = { mesh: meshes.all[0], model: M4.ident(), hero: true };
     R.actors = [actor];
+    if (STORY) STORY.onLoad(key, sc, G);
     if (!keepPos) {
       // start where the lookbook placed the player
       const home = G.home || (G.home = G.hero.p.slice()), hy = G.homeYaw ?? (G.homeYaw = G.hero.yaw);
@@ -130,7 +251,7 @@ function pushOut(x, z, rad, solids) {
   function size() { R.resize(innerWidth, innerHeight); }
   addEventListener('resize', size);
   size();
-  const startKey = WORLDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'yin';
+  const startKey = STORY ? STORY.startKey(location.hash.slice(1)) : WORLDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'yin';
   actor = load(startKey);
 
   // ---- one simulation step
@@ -144,7 +265,10 @@ function pushOut(x, z, rad, solids) {
     if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
     if (pad.on) { ix += pad.x; iy -= pad.y; }
     const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
-    if (pending) ix = iy = 0;
+    if (pending || (STORY && STORY.locked())) ix = iy = 0;
+    // the story can walk the player itself (cutscenes, tests): a camera-relative push toward a point
+    const auto = STORY && !pending && STORY.autoInput(c.yaw);
+    if (auto) { ix = auto[0]; iy = auto[1]; }
     const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
     const hurry = keys.has('shift') ? 1.6 : 1;
     const wx = (rx * ix + fx * iy) * G.speed * hurry, wz = (rz * ix + fz * iy) * G.speed * hurry;
@@ -172,35 +296,88 @@ function pushOut(x, z, rad, solids) {
     } else st.roll *= Math.exp(-3 * dt);
     // height: float or glide toward the surface below (critically damped)
     const gy = G.ground(st.x, st.z), w = G.form === 'person' ? 18 : 5;
-    st.vy += ((gy - st.y) * w * w - 2 * w * st.vy) * dt; st.y += st.vy * dt;
+    // small steps: one big step of this stiff spring blows up when a frame is slow (dt 0.05+)
+    for (let n = Math.ceil(dt / 0.008), h = dt / n, i = 0; i < n; i++) { st.vy += ((gy - st.y) * w * w - 2 * w * st.vy) * h; st.y += st.vy * h; }
+    // the story's hops and falls ride on top of the height (st.jy)
+    const jy = st.jy || 0;
     const sp = st.speed / G.speed;
     st.lean += (clamp(sp, 0, 1.6) - st.lean) * (1 - Math.exp(-5 * dt));
 
     // ---- animation and the model matrix
     let m, glowLocal = null;
+    const moving = st.speed > 0.2;
+    st.idle = moving ? 0 : st.idle + dt;
+    st.run += ((keys.has('shift') && moving ? 1 : 0) - st.run) * (1 - Math.exp(-6 * dt));
+    // acceleration in the player's own frame (x right, z forward): swinging parts react to it
+    const ax = (st.vx - st.pvx) / dt, az = (st.vz - st.pvz) / dt; st.pvx = st.vx; st.pvz = st.vz;
+    const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
+    const aF = ax * sy + az * cy, aR = ax * cy - az * sy;
+    const vF = st.vx * sy + st.vz * cy;
     if (G.form === 'lamp') {
-      // idle: a slow bob and a pendulum sway; moving: it leans into the way it drifts and trails a little
-      const bob = Math.sin(t * 1.7) * 0.09 + Math.sin(t * 0.63) * 0.04;
-      const sway = Math.sin(t * 1.1) * 0.05 + st.roll * 0.6;
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.16 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04));
-      actor.mesh = meshes[0];
+      // Idle: a slow bob, a pendulum sway, and after a while it turns to look about.
+      // Moving: it leans into its drift, bobs quicker, and the red tassel trails and swings behind.
+      // idle: it breathes (a slow rise and fall with its light swelling at the top), sways on an unseen
+      // string, peers left and right, and every so often does a little hop and spins once to look around
+      const still = clamp(st.idle / 0.8, 0, 1);
+      const breath = Math.sin(st.idle * 1.6);
+      const ic = st.idle - 4.5, cyc = ic > 0 ? ic % 7 : -1;   // a 7-second idle loop after 4.5 s
+      const hop = cyc >= 0 && cyc < 1.1 ? Math.sin((cyc / 1.1) * Math.PI) : 0;
+      const spin = cyc >= 0.15 && cyc < 1.25 ? (1 - Math.cos(((cyc - 0.15) / 1.1) * Math.PI)) * Math.PI : 0;
+      const bob = Math.sin(t * 1.7) * 0.06 + Math.sin(t * 0.63) * 0.03 + (moving ? Math.sin(t * 5.2) * 0.025 : 0)
+        + still * (breath * 0.06 + hop * 0.32);
+      const sway = Math.sin(t * 1.1) * (0.05 + 0.04 * still) + st.roll * 0.6;
+      const peer = st.idle > 1.5 && !(cyc >= 0 && cyc < 1.4) ? Math.sin((st.idle - 1.5) * 0.9) * 0.7 : 0;
+      st.look += (peer - st.look) * (1 - Math.exp(-2.5 * dt));
+      G.hero.pulse = 1 + still * (0.18 * breath + 0.35 * hop);
+      // the tassel is a damped pendulum driven by the lamp's acceleration, plus a trail while moving
+      for (let q = 0; q < 2; q++) {
+        const drive = q === 0 ? -aF * 0.05 - vF * 0.09 : aR * 0.05 + st.roll * 0.4;
+        const tgt = drive + (q === 0 ? Math.sin(t * 1.3) * 0.06 : Math.sin(t * 1.1 + 1) * 0.06);
+        st.tasV[q] += ((tgt - st.tas[q]) * 30 - st.tasV[q] * 3.2) * dt; st.tas[q] += st.tasV[q] * dt;
+        st.tas[q] = clamp(st.tas[q], -0.7, 0.7);
+      }
+      const ti = (v) => clamp(Math.round((v + 0.7) / 0.35), 0, 4);
+      st.blink -= dt; if (st.blink < -0.14) st.blink = 2.5 + hash2(Math.floor(t), 3) * 4;
+      actor.mesh = st.blink < 0 ? meshes.blink : meshes.tassel[ti(st.tas[0]) * 5 + ti(st.tas[1])];
+      m = M4.chain(M4.translate(st.x, st.y + bob + jy, st.z), M4.rotY(st.yaw + st.look + spin), M4.rotX(0.18 * st.lean + Math.sin(t * 1.3) * 0.02), M4.rotZ(sway + 0.04 + (st.tumble || 0)));
+      // its shadow stays put while it idles: a shadow swaying on the ground re-cut the ground's glyphs
+      actor.shadowModel = M4.chain(M4.translate(st.x, st.y + Math.min(0, jy), st.z), M4.rotY(st.yaw));
     } else if (G.form === 'person') {
-      // walk cycle by distance travelled; idle: breathing
-      st.phase += st.speed * dt / 1.3;
-      const moving = st.speed > 0.15;
-      const pose = moving ? Math.floor(((st.phase % 1) + 1) % 1 * 12) % 12 : 0;
-      actor.mesh = meshes[pose];
-      const bounce = moving ? Math.abs(Math.sin(st.phase * TAU)) * 0.05 : Math.sin(t * 1.8) * 0.01;
-      m = M4.chain(M4.translate(st.x, st.y + bounce, st.z), M4.rotY(st.yaw), M4.rotX(0.06 * st.lean));
+      // walk and run cycles run on distance travelled, so feet do not slide; idle is a slow breathing loop
+      const run = st.run > 0.5;
+      st.phase += st.speed * dt / (run ? 2.1 : 1.25);
+      const ph = ((st.phase % 1) + 1) % 1;
+      let bounce, lean, roll = 0;
+      if (moving) {
+        const set = run ? meshes.run : meshes.walk;
+        actor.mesh = set[Math.floor(ph * 16) % 16];
+        bounce = 0;   // the gait meshes rise and fall on their own (the body sits on the lowest foot)
+        lean = run ? 0.16 : 0.05;
+        roll = Math.sin(ph * TAU) * (run ? 0.03 : 0.015);
+      } else {
+        const ip = (st.idle / 7) % 1;   // a 7-second idle loop
+        actor.mesh = meshes.idle[Math.floor(ip * 24) % 24];
+        bounce = Math.sin(t * 1.6) * 0.008;
+        lean = 0;
+      }
+      // its own lean (st.lean is the speed-driven lean of the floating forms; reusing it tipped the walker ~17°)
+      st.plean = (st.plean || 0) + (lean - (st.plean || 0)) * (1 - Math.exp(-6 * dt));
+      m = M4.chain(M4.translate(st.x, st.y + bounce + jy, st.z), M4.rotY(st.yaw), M4.rotZ(roll), M4.rotX(st.plean - aF * 0.004));
       glowLocal = G.glowLocal;
     } else {
-      // the pig bobs on its cloud, banks into turns and noses down a little when it speeds up
-      const bob = Math.sin(t * 1.4) * 0.16 + Math.sin(t * 0.5) * 0.08;
-      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.12 * st.lean + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 0.9 + Math.sin(t * 0.9) * 0.03));
-      actor.mesh = meshes[0];
+      // the pig bobs on its cloud and paddles slowly; when it flies the legs paddle hard, the ears blow
+      // back, it banks into turns and noses down; when it stops it rears up a little and settles
+      const fly = clamp(st.speed / G.speed, 0, 1);
+      st.phase += dt * (1.0 + fly * 2.2) * (1 + st.run * 0.5);
+      const ph = ((st.phase % 1) + 1) % 1;
+      actor.mesh = (fly > 0.35 ? meshes.fly : meshes.drift)[Math.floor(ph * 12) % 12];
+      const bob = Math.sin(t * 1.4) * 0.16 * (1 - fly * 0.5) + Math.sin(ph * TAU * 2) * 0.04 * fly + Math.sin(t * 0.5) * 0.08;
+      m = M4.chain(M4.translate(st.x, st.y + bob, st.z), M4.rotY(st.yaw), M4.rotX(0.14 * st.lean - aF * 0.02 + Math.sin(t * 1.4 + 0.6) * 0.03), M4.rotZ(st.roll * 1.1 + Math.sin(t * 0.9) * 0.03));
     }
     actor.model = m;
-    G.hero.p = [st.x, st.y, st.z];
+    G.hero.p = G.form === 'lamp' ? M4.xform(m, [0, 0, 0]) : [st.x, st.y, st.z];
+    G.hero.lp = [st.x, st.y + Math.min(0, jy), st.z];   // where the light sits: the lamp's place, not its idle bob
+    if (sc.env.v2 && sc.env.v2.reveal) sc.env.v2.reveal.p = G.hero.lp;
     G.hero.yaw = st.yaw;
     if (glowLocal) G.hero.glow = M4.xform(m, glowLocal);
 
@@ -214,9 +391,8 @@ function pushOut(x, z, rad, solids) {
     // ---- exits to the next world
     exitCool = Math.max(0, exitCool - dt);
     let near = null;
-    for (const ex of G.exits || []) if (Math.hypot(st.x - ex.x, st.z - ex.z) < ex.r + 1.6) near = ex;
-    promptEl.textContent = near ? near.text : '';
-    promptEl.classList.toggle('on', !!near);
+    for (const ex of (STORY ? [] : G.exits) || []) if (Math.hypot(st.x - ex.x, st.z - ex.z) < ex.r + 1.6) near = ex;
+    if (!STORY) { promptEl.textContent = near ? near.text : ''; promptEl.classList.toggle('on', !!near); }
     if (near && exitCool === 0 && Math.hypot(st.x - near.x, st.z - near.z) < near.r) go(near.to);
   }
 
@@ -224,19 +400,40 @@ function pushOut(x, z, rad, solids) {
   let last = performance.now(), t = 2, hintT = 0;
   const fixedT = params.has('still') ? parseFloat(params.get('t') || '4') : null;
   window.__game = { st, keys, step, pushOut, SCENES, go: (k) => { actor = load(k); }, R, get cur() { return cur; } }; // for tests
+  if (STORY) STORY.init({
+    st, keys, R, params, get cur() { return cur; }, get G() { return G; }, get sc() { return sc; }, get fade() { return fade; },
+    // change world behind a fade; then() runs once the new world is loaded
+    go(key, then) { if (!SCENES[key]) return; pending = key; afterLoad = then || null; },
+    // put the player somewhere, the camera with it
+    place(x, z, yaw) {
+      st.x = x; st.z = z; if (yaw !== undefined) st.yaw = yaw; st.vx = st.vz = st.vy = 0; st.y = G.ground(x, z);
+      const L = G.camera.lead || [0, 0, 0]; cam.x = x + L[0]; cam.y = st.y + L[1]; cam.z = z + L[2];
+    },
+  });
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    // a slow frame still moves the world by the real time it took (up to 0.1 s), so speed stays even
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
     t += dt;
-    if (pending) { fade = Math.min(1, fade + dt * 2.5); if (fade >= 1) { actor = load(pending); pending = null; } }
-    else fade = Math.max(0, fade - dt * 1.6);
+    if (pending) { fade = Math.min(1, fade + dt * 2.5); if (fade >= 1) { actor = load(pending); pending = null; if (afterLoad) { const f = afterLoad; afterLoad = null; f(); } } }
+    else fade = Math.max(0, fade - dt * (STORY ? STORY.fadeSpeed() : 1.6));
+    if (STORY) STORY.step(dt, t);
     step(dt, t);
-    R.render(t);
+    if (STORY) STORY.post(dt, t);
+    // a full-screen minigame covers the world: skip drawing it
+    if (!STORY || !STORY.covered()) R.render(t);
     fadeEl.style.opacity = fade.toFixed(3);
     hintT += dt; if (hintT > 9 && (st.speed > 0.5)) hintEl.classList.add('dim');
     requestAnimationFrame(frame);
   }
   if (params.has('manual')) { // tests drive the clock themselves: __game.tick(dt)
-    window.__game.tick = (dt) => { t += dt; fade = 0; fadeEl.style.opacity = 0; if (pending) { actor = load(pending); pending = null; } step(dt, t); R.render(t); };
+    window.__game.tick = (dt) => {
+      t += dt; fade = 0; fadeEl.style.opacity = 0;
+      if (pending) { actor = load(pending); pending = null; if (afterLoad) { const f = afterLoad; afterLoad = null; f(); } }
+      if (STORY) STORY.step(dt, t);
+      step(dt, t);
+      if (STORY) STORY.post(dt, t);
+      if ((!STORY || !STORY.covered()) && !window.__norender) R.render(t);
+    };
     document.body.dataset.ready = '1';
     return;
   }

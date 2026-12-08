@@ -12,7 +12,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('[console]', m.text().slice(0, 2000)); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-await page.goto('file://' + path.resolve('game.html') + `?manual=1&dpr=${SCALE}${process.env.NOSNAP ? '&nosnap=1' : ''}#${world}`);
+await page.goto('file://' + path.resolve('game.html') + `?manual=1&dpr=${SCALE}${process.env.NOSNAP ? '&nosnap=1' : ''}${process.env.EXTRA || ''}#${world}`);
 await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 await page.evaluate(() => { document.getElementById('hint').style.display = 'none'; });
 const dt = 1 / 30; let f = 0;

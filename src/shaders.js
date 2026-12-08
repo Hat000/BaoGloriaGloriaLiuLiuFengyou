@@ -21,6 +21,7 @@ uniform mat4 uVP;
 uniform mat4 uModel;
 uniform float uTime;
 uniform float uWind;
+uniform float uHero;   // the player: no wind sway (its animation moves it, and its surface glyphs sit on the unswayed mesh)
 out vec3 vPos; out vec3 vNor; out vec3 vCol; flat out int vMat; out float vAux; out float vAux2;
 ${MAT_GLSL}
 void main(){
@@ -28,7 +29,7 @@ void main(){
   int m = int(aMat.x + 0.5);
   float aux = aMat.y;
   // plants and cloth sway with the wind; aux is the sway weight for these materials
-  if (m == M_LEAF || m == M_BARK || m == M_CLOTH || m == M_GHOST || m == M_PAPER) {
+  if (uHero < 0.5 && (m == M_LEAF || m == M_BARK || m == M_CLOTH || m == M_GHOST || m == M_PAPER)) {
     float w = aux * uWind;
     p.x += w * (sin(uTime * 1.3 + p.z * 0.4 + p.x * 0.2) * 0.10 + sin(uTime * 2.9 + p.x * 1.7) * 0.03);
     p.z += w * sin(uTime * 1.1 + p.x * 0.3) * 0.05;
@@ -54,7 +55,7 @@ uniform vec3 uMoonDir, uMoonCol, uSkyCol, uGroundCol;
 uniform vec4 uLPos[12]; uniform vec4 uLCol[12];
 uniform vec3 uFogCol; uniform vec4 uFog;      // x: height-fog base y, y: height density, z: dist start, w: dist end
 uniform float uFogAmt, uExposure, uDistFogAmt;
-uniform vec3 uTarget;
+uniform vec3 uTarget; uniform float uFogDrift, uGrassWind, uGroundDetail;
 uniform vec3 uWaterCol; uniform float uWaterY;
 uniform vec3 uDirtCol;
 uniform vec3 uFlowerA, uFlowerB; uniform float uFlowerDensity;
@@ -97,7 +98,8 @@ vec3 shade(vec3 P, vec3 N, vec3 alb, float wrap, float spec, float rim, inout ve
   return c;
 }
 vec3 applyFog(vec3 c, vec3 P, vec3 fogLight, out float fogAmt){
-  float n = fbm(P.xz * 0.16 + vec2(uTime * 0.05, -uTime * 0.035));
+  // the mist drifts in the lookbook; in the game it holds still, so the ground's glyphs do not churn
+  float n = fbm(P.xz * 0.16 + vec2(uTime * 0.05, -uTime * 0.035) * uFogDrift);
   float hf = clamp(exp(-(P.y - uFog.x) * uFog.y) * smoothstep(0.3, 0.8, n) * 1.3, 0., 1.) * uFogAmt;
   float vd = dot(P - uTarget, uCamFwd);
   float df = smoothstep(uFog.z, uFog.w, vd) * uDistFogAmt;
@@ -120,7 +122,7 @@ ${MAT_GLSL}
 ${LIGHT_UNIFORMS}
 uniform mat4 uVP; uniform float uAspect, uTileFreq, uStrokes;
 uniform float uRays, uRayLen; uniform vec3 uRayCol;
-uniform int uFineAny, uFineZoneMats, uFineN; uniform vec4 uFineZ[8];
+uniform int uFineAny, uFineZoneMats, uFineN; uniform vec4 uFineZ[8]; uniform float uHero;
 ${GLSL_NOISE}
 ${LIGHT_FUNCS}
 // screen-space angle (0..1 = 0..PI) of a world direction at P
@@ -151,13 +153,21 @@ void main(){
   vec3 fogLight = vec3(0);
   if (m == M_GRASS) {
     float n1 = fbm(P.xz * 0.35), n2 = vnoise(P.xz * 2.7);
-    float wave = sin(dot(P.xz, vec2(0.55, 0.25)) - uTime * 1.6);
-    float gust = fbm(P.xz * 0.12 - vec2(uTime * 0.25, uTime * 0.1));
+    // uGrassWind 0 holds the grass still (阴间's ground in the game: its glyphs must not churn)
+    float gt = uTime * uGrassWind;
+    float wave = sin(dot(P.xz, vec2(0.55, 0.25)) - gt * 1.6);
+    float gust = fbm(P.xz * 0.12 - vec2(gt * 0.25, gt * 0.1));
     sway = clamp(0.5 + 0.55 * wave * gust + (n2 - 0.5) * 0.35, 0., 1.);
     alb = vCol * (0.7 + 0.6 * n1) * (0.85 + 0.35 * smoothstep(0.6, 0.95, sway));
     wrap = 0.5; rim = 0.25;
+    if (uGroundDetail > 0.) {
+      // fine ground texture: tufts, pebbles and hairline cracks, so the ground has detail at glyph scale
+      float n3 = vnoise(P.xz * 7.3), pb = vnoise(P.xz * 11.7 + 5.3), ck = abs(vnoise(P.xz * 2.6 + 1.7) - 0.5);
+      float peb = smoothstep(0.74, 0.8, pb), crack = 1. - smoothstep(0.012, 0.035, ck);
+      alb *= mix(1., (0.7 + 0.6 * n3) * (1. + 0.9 * peb) * (1. - 0.6 * crack), uGroundDetail);
+    }
     float dirt = aux + (n1 - 0.5) * 0.55;
-    if (dirt > 0.5) { m = M_DIRT; alb = uDirtCol * (0.7 + 0.6 * n2); wrap = 0.1; sway = n2; }
+    if (dirt > 0.5) { m = M_DIRT; alb = uDirtCol * (0.7 + 0.6 * n2) * mix(1., 0.75 + 0.5 * vnoise(P.xz * 9.1), uGroundDetail); wrap = 0.1; sway = n2; }
     else if (P.y < uWaterY + 0.18) { m = M_DIRT; alb = uDirtCol * 0.55; }
     else {
       // world-anchored flower patches
@@ -256,7 +266,8 @@ void main(){
   bool fine = ((uFineAny >> m) & 1) == 1;
   if (!fine && ((uFineZoneMats >> m) & 1) == 1)
     for (int i = 0; i < 8; i++) { if (i >= uFineN) break; if (distance(P, uFineZ[i].xyz) < uFineZ[i].w) fine = true; }
-  dirOut.w = fine ? 1. : 0.;
+  // 1 = the player (game), 0.75 = fine detail, 0 = plain
+  dirOut.w = uHero > 0.5 ? 1. : (fine ? 0.75 : 0.);
   oDir = dirOut;
 }`;
 
